@@ -1,0 +1,134 @@
+// Run with: npm run test:emulator
+const test = require('node:test');
+const fs = require('node:fs');
+const path = require('node:path');
+const { initializeTestEnvironment, assertFails, assertSucceeds } = require('@firebase/rules-unit-testing');
+const {
+    doc, getDoc, getDocs, setDoc, addDoc, updateDoc, collection, query, where, orderBy, arrayUnion, increment,
+} = require('firebase/firestore');
+
+let env;
+const as = (uid) => env.authenticatedContext(uid).firestore();
+const step = { status: 'x', title: 't' };
+const base = {
+    studentId: 'stu', assignedWriterId: 'wri', status: 'assigned', budget: 100, paidAmount: 0,
+    payments: [], timeline: [step], createdAt: 1,
+};
+const setOrder = (data = {}) => env.withSecurityRulesDisabled((c) =>
+    setDoc(doc(c.firestore(), 'requests/o1'), { ...base, ...data }));
+
+test.before(async () => {
+    env = await initializeTestEnvironment({
+        projectId: 'demo-rules',
+        firestore: { rules: fs.readFileSync(path.join(__dirname, '../../firestore.rules'), 'utf8') },
+    });
+    await env.withSecurityRulesDisabled(async (c) => {
+        const db = c.firestore();
+        await setDoc(doc(db, 'users/stu'), { role: 'student', phoneNumber: '1' });
+        await setDoc(doc(db, 'users/wri'), { role: 'writer', phoneNumber: '2' });
+        await setDoc(doc(db, 'users/adm'), { role: 'admin' });
+        await setDoc(doc(db, 'writer_profiles/wri'), { code: 'W-1' });
+        await setDoc(doc(db, 'requests/o1/messages/m1'), { text: 'hi', createdAt: 1 });
+        await setDoc(doc(db, 'chat_outbox/x1'), { requestId: 'o1', senderId: 'wri', status: 'blocked', text: '98' });
+        await setDoc(doc(db, 'notifications/n1'), { targetUserId: 'stu', isRead: false });
+        await setDoc(doc(db, 'notifications/n2'), { targetUserId: 'admin', isRead: false });
+    });
+    await setOrder();
+});
+test.after(() => env.cleanup());
+
+test('personal details are private in both directions', async () => {
+    await assertFails(getDoc(doc(as('stu'), 'users/wri')));
+    await assertFails(getDoc(doc(as('wri'), 'users/stu')));
+    await assertFails(getDocs(query(collection(as('stu'), 'users'), where('role', '==', 'writer'))));
+    await assertSucceeds(getDoc(doc(as('stu'), 'users/stu')));
+    await assertSucceeds(getDocs(collection(as('adm'), 'users')));
+    await assertSucceeds(getDocs(collection(as('stu'), 'writer_profiles')));
+    await assertFails(setDoc(doc(as('wri'), 'writer_profiles/wri'), { code: 'call 98' }));
+});
+
+test('users cannot promote or approve themselves', async () => {
+    await assertFails(updateDoc(doc(as('stu'), 'users/stu'), { role: 'admin' }));
+    await assertFails(updateDoc(doc(as('wri'), 'users/wri'), { approvedSampleUrls: ['a'] }));
+    await assertFails(updateDoc(doc(as('wri'), 'users/wri'), { handwriting: { grade: 'A' } }));
+    await assertSucceeds(updateDoc(doc(as('wri'), 'users/wri'), { sampleWorkUrls: ['a'], isAvailable: false }));
+    await assertFails(setDoc(doc(as('new'), 'users/new'), { role: 'writer' }));
+    await assertSucceeds(setDoc(doc(as('new'), 'users/new'), { role: 'student', isWriterApproved: false, rating: 0 }));
+    await assertSucceeds(updateDoc(doc(as('adm'), 'users/stu'), { role: 'student' }));
+});
+
+test('orders: only participants can read, and the app queries work', async () => {
+    await assertFails(getDoc(doc(as('other'), 'requests/o1')));
+    await assertSucceeds(getDocs(query(collection(as('stu'), 'requests'), where('studentId', '==', 'stu'), orderBy('createdAt', 'desc'))));
+    await assertSucceeds(getDocs(query(collection(as('wri'), 'requests'), where('assignedWriterId', '==', 'wri'))));
+    await assertFails(getDocs(collection(as('wri'), 'requests')));
+    await assertSucceeds(getDocs(collection(as('adm'), 'requests')));
+    const fresh = { ...base, assignedWriterId: null, status: 'created', budget: 0 };
+    await assertSucceeds(setDoc(doc(as('stu'), 'requests/o2'), fresh));
+    await assertFails(setDoc(doc(as('stu'), 'requests/o3'), { ...fresh, paidAmount: 50 }));
+});
+
+test('orders: student moves', async () => {
+    const o = () => doc(as('stu'), 'requests/o1');
+    const move = (status, extra = {}) => updateDoc(o(), { status, timeline: arrayUnion({ ...step, status }), ...extra });
+    await setOrder();
+    await assertFails(updateDoc(o(), { budget: 1 }));
+    await assertFails(move('delivering'));
+    await assertFails(move('in_progress'));
+    await assertFails(updateDoc(o(), { timeline: [] }));
+    await assertSucceeds(move('in_progress', { paidAmount: increment(50), payments: arrayUnion({ a: 1 }) }));
+    await assertFails(move('cancelled'));
+    await setOrder({ status: 'review_pending', paidAmount: 50 });
+    await assertFails(move('delivering'));
+    await assertSucceeds(move('in_progress', { revisionNote: 'fix', revisionCount: 1 }));
+    await setOrder({ status: 'review_pending', paidAmount: 50 });
+    await assertSucceeds(move('payment_remaining_pending'));
+    await assertSucceeds(move('delivering', { paidAmount: increment(50) }));
+    await setOrder();
+    await assertSucceeds(move('cancelled', { cancelledBy: 'user' }));
+});
+
+test('orders: an already installed student app can still pay', async () => {
+    await setOrder();
+    const o = doc(as('stu'), 'requests/o1');
+    await assertSucceeds(updateDoc(o, { payments: arrayUnion({ a: 1 }), paymentStatus: 'paid', paidAmount: increment(50) }));
+    await assertSucceeds(updateDoc(o, { isHalfPayment: true }));
+    await assertSucceeds(updateDoc(o, { status: 'in_progress', timeline: arrayUnion({ ...step, status: 'in_progress' }) }));
+});
+
+test('orders: writer moves', async () => {
+    const o = () => doc(as('wri'), 'requests/o1');
+    const proof = { status: 'review_pending', timeline: arrayUnion({ ...step, status: 'r' }) };
+    await setOrder();
+    await assertFails(updateDoc(o(), { status: 'in_progress' }));
+    await setOrder({ status: 'in_progress' });
+    await assertFails(updateDoc(o(), { ...proof, verificationPhotos: ['a'] }));
+    await setOrder({ status: 'in_progress', paidAmount: 50 });
+    await assertFails(updateDoc(o(), { ...proof, verificationPhotos: [] }));
+    await assertFails(updateDoc(o(), { writerPayout: 999 }));
+    await assertSucceeds(updateDoc(o(), { ...proof, verificationPhotos: ['a'] }));
+});
+
+test('chat: messages can only be sent through the checked route', async () => {
+    await setOrder();
+    const msg = (requestId, senderId, extra = {}) => ({ requestId, senderId, text: 'hi', status: 'pending', createdAt: 1, ...extra });
+    await assertFails(addDoc(collection(as('wri'), 'requests/o1/messages'), { text: '98' }));
+    await assertSucceeds(getDocs(query(collection(as('stu'), 'requests/o1/messages'), orderBy('createdAt'))));
+    await assertFails(getDocs(collection(as('other'), 'requests/o1/messages')));
+    await assertSucceeds(addDoc(collection(as('wri'), 'chat_outbox'), msg('o1', 'wri')));
+    await assertFails(addDoc(collection(as('other'), 'chat_outbox'), msg('o1', 'other')));
+    await assertFails(addDoc(collection(as('wri'), 'chat_outbox'), msg('o1', 'stu')));
+    await assertFails(addDoc(collection(as('wri'), 'chat_outbox'), msg('o1', 'wri', { status: 'delivered' })));
+    await assertFails(getDoc(doc(as('stu'), 'chat_outbox/x1')));
+    await assertSucceeds(getDocs(query(collection(as('wri'), 'chat_outbox'), where('requestId', '==', 'o1'), where('senderId', '==', 'wri'))));
+    await assertSucceeds(getDocs(query(collection(as('adm'), 'chat_outbox'), where('requestId', '==', 'o1'))));
+});
+
+test('notifications: only your own', async () => {
+    await assertSucceeds(getDocs(query(collection(as('stu'), 'notifications'), where('targetUserId', 'in', ['stu']))));
+    await assertSucceeds(getDocs(query(collection(as('adm'), 'notifications'), where('targetUserId', 'in', ['adm', 'admin']))));
+    await assertFails(getDoc(doc(as('stu'), 'notifications/n2')));
+    await assertSucceeds(updateDoc(doc(as('stu'), 'notifications/n1'), { isRead: true }));
+    await assertFails(setDoc(doc(as('stu'), 'notifications/n3'), { targetUserId: 'wri', body: 'call 98' }));
+    await assertSucceeds(setDoc(doc(as('stu'), 'notifications/n4'), { targetUserId: 'admin' }));
+});

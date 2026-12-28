@@ -6,6 +6,10 @@ class TimelineStep {
   final bool isCompleted;
   final Map<String, bool> notificationsSent; // {'student': true, 'admin': false}
 
+  /// Wording for one role, used instead of [description] in its notification.
+  /// Every participant can read the order, so never put personal details here.
+  final Map<String, String> roleMessages;
+
   TimelineStep({
     required this.status,
     required this.title,
@@ -13,6 +17,7 @@ class TimelineStep {
     required this.timestamp,
     this.isCompleted = true,
     this.notificationsSent = const {},
+    this.roleMessages = const {},
   });
 
   Map<String, dynamic> toMap() {
@@ -23,6 +28,7 @@ class TimelineStep {
       'timestamp': timestamp.millisecondsSinceEpoch,
       'isCompleted': isCompleted,
       'notificationsSent': notificationsSent,
+      if (roleMessages.isNotEmpty) 'roleMessages': roleMessages,
     };
   }
 
@@ -34,6 +40,7 @@ class TimelineStep {
       timestamp: DateTime.fromMillisecondsSinceEpoch(map['timestamp'] ?? DateTime.now().millisecondsSinceEpoch),
       isCompleted: map['isCompleted'] ?? true,
       notificationsSent: Map<String, bool>.from(map['notificationsSent'] ?? {}),
+      roleMessages: Map<String, String>.from(map['roleMessages'] ?? {}),
     );
   }
 }

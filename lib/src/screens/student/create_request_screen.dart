@@ -1,4 +1,8 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import '../../models/writer_profile_model.dart';
+import '../../controllers/student_order_controller.dart';
+import '../../widgets/run_action.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -13,13 +17,9 @@ import '../common/media_viewer_screen.dart';
 
 import '../../providers/auth_provider.dart';
 import '../../services/firestore_service.dart';
-import '../../services/cloudinary_service.dart';
-import '../../models/request_model.dart';
 import '../../models/user_model.dart';
-import '../../services/notification_service.dart';
 import '../home/home_screen.dart';
 import '../../models/pricing_model.dart';
-import '../../models/timeline_step.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 
 class CreateRequestScreen extends ConsumerStatefulWidget {
@@ -64,6 +64,7 @@ class _CreateRequestScreenState extends ConsumerState<CreateRequestScreen> {
 
   // Instruction Video
   VideoPlayerController? _videoController;
+  late final _writerProfiles = ref.read(firestoreServiceProvider).getWriterProfilesStream();
 
   // Track initialization of sound sessions to avoid redundant calls
   bool _isRecorderInitialized = false;
@@ -248,6 +249,7 @@ class _CreateRequestScreenState extends ConsumerState<CreateRequestScreen> {
           type: type,
           allowMultiple: true,
           allowedExtensions: allowedExtensions,
+          withData: kIsWeb,
         );
         if (result != null) {
           setState(() => targetList.addAll(result.files));
@@ -259,22 +261,10 @@ class _CreateRequestScreenState extends ConsumerState<CreateRequestScreen> {
 
   void _calculateEstimate() {
     if (_deadline == null || _currentPricing == null) return;
-
-    final days = _deadline!.difference(DateTime.now()).inDays + 1;
-
-    if (_pageType == 'EdSheet') {
-      _estimatedPrice = _currentPricing!.edSheetPrice * _pageCount;
-    } else {
-      // Assignment
-      double pricePerPage = _currentPricing!.a4BasePrice;
-      if (days < 4) {
-        if (days == 3) pricePerPage += _currentPricing!.surcharge3Days;
-        if (days == 2) pricePerPage += _currentPricing!.surcharge2Days;
-        if (days <= 1) pricePerPage += _currentPricing!.surcharge1Day;
-      }
-      _estimatedPrice = pricePerPage * _pageCount;
-    }
-    setState(() {});
+    setState(() {
+      _estimatedPrice =
+          _currentPricing!.estimate(pageType: _pageType, pageCount: _pageCount, deadline: _deadline!);
+    });
   }
 
   Future<void> _updateContactDetails(AppUser user) async {
@@ -365,136 +355,36 @@ class _CreateRequestScreenState extends ConsumerState<CreateRequestScreen> {
 
 
   Future<void> _submitRequest() async {
-    if (_deadline == null) return;
     final user = ref.read(authStateProvider).value;
-    if (user == null) return;
+    if (_deadline == null || user == null) return;
 
-    // Validate Contact
-    final appUser = await ref.read(firestoreServiceProvider).getUser(user.uid);
-    if (appUser?.phoneNumber == null || appUser?.location == null) {
-       if (mounted) {
-         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please add Mobile Number and Location')));
-       }
-       return;
-    }
-
-    // Validate Instructions
-    final instructions = _instructionsController.text.trim();
-    if (instructions.isEmpty && !_isListMode) {
-       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please provide instructions for your order.')));
-       return;
-    }
+    final instructions = _isListMode
+        ? _listControllers.map((c) => c.text.trim()).where((s) => s.isNotEmpty).map((s) => '• $s').join('\n')
+        : _instructionsController.text.trim();
 
     setState(() => _isLoading = true);
-
-    try {
-      final cloudinaryService = cloudinaryServiceProvider;
-      final firestoreService = ref.read(firestoreServiceProvider);
-
-      // Generate ID from Firestore to ensure uniqueness and order
-      final requestId = firestoreService.requestsCollection.doc().id;
-
-      List<String> attachmentUrls = [];
-      Map<String, String> mediaUrls = {}; // Supporting simplistic map for compatibility, but mainly relying on attachmentUrls
-
-      // Upload PDFs
-      for (var file in _selectedPdfs) {
-        final url = await cloudinaryService.uploadFile(file: file, folder: 'requests/pdfs');
-        if (url != null) attachmentUrls.add(url);
-      }
-      // Upload Images
-      for (var file in _selectedImages) {
-        final url = await cloudinaryService.uploadFile(file: file, folder: 'requests/images');
-        if (url != null) attachmentUrls.add(url);
-      }
-       // Upload Videos
-      for (var file in _selectedVideos) {
-        final url = await cloudinaryService.uploadFile(file: file, folder: 'requests/videos');
-        if (url != null) attachmentUrls.add(url);
-      }
-
-      // Upload Voice Notes
-      // In a real app we'd upload all. Storing one for now in field or list in attachments
-      String? mainVoiceUrl;
-      for (var path in _voiceNotePaths) {
-         final file = PlatformFile(path: path, name: 'voice_note.aac', size: 0);
-         final url = await cloudinaryService.uploadFile(file: file, folder: 'requests/audio');
-         if (url != null) {
-           attachmentUrls.add(url);
-           mainVoiceUrl ??= url; // First one as main
-         }
-      }
-
-      // Sync instructions if in List Mode
-      String finalInstructions = instructions;
-      if (_isListMode) {
-        final points = _listControllers.map((c) => c.text.trim()).where((s) => s.isNotEmpty).toList();
-        finalInstructions = points.map((p) => '• $p').join('\n');
-      }
-
-      final newRequest = RequestModel(
-        id: requestId,
-        studentId: user.uid,
-        instructions: finalInstructions,
-        deadline: _deadline!,
-        budget: 0.0,
-        status: 'created',
-        attachmentUrls: attachmentUrls,
-        mediaUrls: mediaUrls,
-        voiceNoteUrl: mainVoiceUrl,
-        pageType: _pageType,
-        pageCount: _pageCount,
-        createdAt: DateTime.now(),
-        timeline: [
-          TimelineStep(
-            status: 'created',
-            title: 'Order Created',
-            description: 'Order placed successfully. Waiting for admin verification.',
-            timestamp: DateTime.now(),
-            isCompleted: true,
-            // Set to false to trigger backend notification sending
-            notificationsSent: {'admin': false, 'student': false},
+    final placed = await runAction(
+      context,
+      () => ref.read(studentOrderControllerProvider).placeOrder(
+            user.uid,
+            OrderDraft(
+              instructions: instructions,
+              deadline: _deadline!,
+              pageType: _pageType,
+              pageCount: _pageCount,
+              pdfs: _selectedPdfs,
+              images: _selectedImages,
+              videos: _selectedVideos,
+              voiceNotePaths: _voiceNotePaths,
+            ),
           ),
-        ],
-      );
-
-      await firestoreService.createRequest(newRequest);
-
-      // --- Success Actions ---
-      if (mounted) {
-        // 1. Notify Admins
-        final notificationService = ref.read(notificationServiceProvider);
-        final studentName = appUser?.displayName ?? 'A student';
-        final studentCity = appUser?.city ?? 'Unknown city';
-
-        notificationService.notifyAdmins(
-          title: 'New Order Received! 🚀',
-          body: 'From $studentCity, $studentName created ${newRequest.pageCount} pages order',
-          type: 'new_order',
-          payload: {'requestId': requestId},
-        );
-
-
-        // 2. Notify User (The requested message)
-        notificationService.notifyUser(
-          userId: user.uid,
-          title: 'Order Received! ✅',
-          body: 'Your order is on the way! You will get a call in 10 minutes.',
-          type: 'order_created',
-          payload: {'requestId': requestId},
-        );
-
-        // 3. Switch to History Tab and close screen
-        if (mounted) {
-          ref.read(homeTabIndexProvider.notifier).state = 1; // Switch to History tab
-          Navigator.pop(context); // Close CreateRequestScreen
-        }
-      }
-
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
+      success: 'Order placed. We will check it soon.',
+    );
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+    if (placed) {
+      ref.read(homeTabIndexProvider.notifier).state = 1; // Orders tab
+      Navigator.pop(context);
     }
   }
 
@@ -845,8 +735,8 @@ class _CreateRequestScreenState extends ConsumerState<CreateRequestScreen> {
               // 6. Samples of our Work
               _buildDarkComponent(
                 title: 'Samples of our Work',
-                child: StreamBuilder<List<AppUser>>(
-                  stream: ref.read(firestoreServiceProvider).getWritersStream(),
+                child: StreamBuilder<List<WriterProfile>>(
+                  stream: _writerProfiles,
                   builder: (context, snapshot) {
                     if (!snapshot.hasData) return const SizedBox();
                     final allSamples = snapshot.data!.expand((w) => w.sampleWorkUrls).take(10).toList();

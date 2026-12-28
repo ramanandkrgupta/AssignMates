@@ -19,6 +19,19 @@ class PricingModel extends Equatable {
     required this.surcharge1Day,
   });
 
+  /// Price before delivery. Short deadlines cost more per A4 page.
+  double estimate({required String pageType, required int pageCount, required DateTime deadline, DateTime? now}) {
+    if (pageType == 'EdSheet') return edSheetPrice * pageCount;
+    final days = deadline.difference(now ?? DateTime.now()).inDays + 1;
+    final surcharge = switch (days) {
+      <= 1 => surcharge1Day,
+      2 => surcharge2Days,
+      3 => surcharge3Days,
+      _ => 0.0,
+    };
+    return (a4BasePrice + surcharge) * pageCount;
+  }
+
   // Default factory
   factory PricingModel.defaultPricing() {
     return const PricingModel(

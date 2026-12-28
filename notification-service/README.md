@@ -2,6 +2,8 @@
 
 This Node.js service listens to your Firestore `notifications` collection in real-time and sends FCM Push Notifications to users.
 
+It also checks every chat message before delivering it, and keeps `writer_profiles` up to date. See [docs/privacy-and-chat.md](../docs/privacy-and-chat.md). If the service sleeps, chat messages wait, so use a host that keeps it running.
+
 It is designed to be hosted on **Render.com** (or any persistent Node.js hosting) to ensure 24/7 reliability without the "cold start" issues of Serverless Functions.
 
 ## 1. Setup Firebase Credentials

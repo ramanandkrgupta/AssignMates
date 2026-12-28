@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../services/firestore_service.dart';
 import '../../models/user_model.dart';
 import '../../providers/auth_provider.dart';
+import 'writer_review_screen.dart';
 
 class AdminWritersScreen extends ConsumerWidget {
   const AdminWritersScreen({super.key});
@@ -24,11 +25,11 @@ class AdminWritersScreen extends ConsumerWidget {
           ),
         ],
       ),
-      body: FutureBuilder<List<AppUser>>(
-        future: firestoreService.getAllUsers(), // Ideally should have logic to get only writers
+      body: StreamBuilder<List<AppUser>>(
+        stream: firestoreService.getWritersStream(),
         builder: (context, snapshot) {
            if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-           final users = snapshot.data?.where((u) => u.role == 'writer').toList() ?? [];
+           final users = snapshot.data ?? [];
 
            if (users.isEmpty) {
              return Center(
@@ -65,11 +66,18 @@ class AdminWritersScreen extends ConsumerWidget {
                        ),
                      ],
                    ),
-                   subtitle: Text(user.email ?? ''),
+                   subtitle: Text(() {
+                     final waiting = user.sampleWorkUrls.where((url) => !user.approvedSampleUrls.contains(url)).length;
+                     return [
+                       'Handwriting ${user.handwriting?.grade ?? 'not checked'}',
+                       if (waiting > 0) '$waiting samples to check',
+                     ].join(' · ');
+                   }()),
                    trailing: const Icon(Icons.chevron_right),
-                   onTap: () {
-                     // Manage writer details
-                   },
+                   onTap: () => Navigator.push(
+                     context,
+                     MaterialPageRoute(builder: (_) => WriterReviewScreen(writer: user)),
+                   ),
                  ),
                );
              },

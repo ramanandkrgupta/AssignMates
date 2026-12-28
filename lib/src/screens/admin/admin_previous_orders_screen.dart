@@ -4,6 +4,9 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../services/firestore_service.dart';
 import '../../models/request_model.dart';
 import '../../models/user_model.dart';
+import '../../models/order_rules.dart';
+import '../../controllers/admin_order_controller.dart';
+import '../../widgets/run_action.dart';
 import 'package:intl/intl.dart';
 import '../common/media_viewer_screen.dart';
 
@@ -187,6 +190,24 @@ class _HistoryCard extends ConsumerWidget {
                         ),
                       ),
                     ],
+                    if (request.status == 'cancelled' && request.paidAmount > 0) ...[
+                      const SizedBox(height: 16),
+                      if (!request.needsRefund)
+                        Text('Refunded', style: GoogleFonts.outfit(color: Colors.greenAccent))
+                      else
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text('Refund due: ₹${request.paidAmount.toStringAsFixed(0)}',
+                                  style: GoogleFonts.outfit(color: Colors.orangeAccent, fontWeight: FontWeight.bold)),
+                            ),
+                            TextButton(
+                              onPressed: () => _markRefunded(context, ref),
+                              child: const Text('Mark as refunded'),
+                            ),
+                          ],
+                        ),
+                    ],
                     if (request.attachmentUrls.isNotEmpty) ...[
                       const SizedBox(height: 16),
                       Text('Attachments:', style: GoogleFonts.outfit(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
@@ -215,6 +236,26 @@ class _HistoryCard extends ConsumerWidget {
           ),
         );
       },
+    );
+  }
+
+  Future<void> _markRefunded(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Have you sent the refund?'),
+        content: const Text('This does not move any money. Make the refund in Razorpay first.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Not yet')),
+          ElevatedButton(onPressed: () => Navigator.pop(context, true), child: const Text('Yes, refunded')),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    await runAction(
+      context,
+      () => ref.read(adminOrderControllerProvider).markRefunded(request.id),
+      success: 'Marked as refunded',
     );
   }
 

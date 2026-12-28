@@ -1,0 +1,133 @@
+rules_version = '2';
+
+// Tests: notification-service/test/rules.test.js
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function isAdmin() {
+      return signedIn()
+        && get(/databases/$(database)/documents/users/$(uid())).data.get('role', '') == 'admin';
+    }
+    function changed() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    // Personal details: the owner and admins only. Students read writer_profiles.
+    match /users/{userId} {
+      allow get: if signedIn() && (uid() == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if signedIn() && uid() == userId
+        && request.resource.data.get('role', '') == 'student'
+        && request.resource.data.get('isWriterApproved', false) == false
+        && request.resource.data.get('rating', 0) == 0
+        && !request.resource.data.keys().hasAny(['handwriting', 'approvedSampleUrls']);
+      allow update: if isAdmin() || (signedIn() && uid() == userId
+        && changed().hasOnly(['displayName', 'photoURL', 'collegeId', 'city', 'phoneNumber',
+                              'location', 'fcmToken', 'sampleWorkUrls', 'isAvailable']));
+      allow delete: if false;
+    }
+
+    // Written by the notification service only.
+    match /writer_profiles/{writerId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    match /requests/{requestId} {
+      function isStudent() { return signedIn() && resource.data.studentId == uid(); }
+      function isWriter() { return signedIn() && resource.data.get('assignedWriterId', null) == uid(); }
+      function from() { return resource.data.status; }
+      function to() { return request.resource.data.status; }
+      function paid() { return request.resource.data.get('paidAmount', 0); }
+
+      function studentMove() {
+        return from() == to()
+          || (to() == 'cancelled' && paid() == 0
+              && from() in ['created', 'verified', 'assigned', 'payment_pending'])
+          || (to() == 'in_progress' && paid() > 0
+              && from() in ['assigned', 'payment_pending', 'review_pending'])
+          || (to() == 'payment_remaining_pending' && from() == 'review_pending')
+          || (to() == 'delivering' && paid() + 1 >= resource.data.budget
+              && from() in ['review_pending', 'payment_remaining_pending']);
+      }
+
+      allow read: if isStudent() || isWriter() || isAdmin();
+      allow create: if signedIn()
+        && request.resource.data.studentId == uid()
+        && request.resource.data.status == 'created'
+        && request.resource.data.budget == 0
+        && request.resource.data.get('paidAmount', 0) == 0
+        && request.resource.data.get('payments', []).size() == 0
+        && request.resource.data.get('assignedWriterId', null) == null;
+      allow update: if isAdmin()
+        || (isStudent() && studentMove()
+            && changed().hasOnly(['status', 'timeline', 'payments', 'paidAmount', 'paymentStatus',
+                                  'isHalfPayment', 'cancelledBy', 'cancellationReason',
+                                  'revisionNote', 'revisionCount'])
+            && paid() >= resource.data.get('paidAmount', 0)
+            && request.resource.data.timeline.size() >= resource.data.get('timeline', []).size())
+        || (isWriter() && from() == 'in_progress' && to() == 'review_pending'
+            && changed().hasOnly(['status', 'timeline', 'verificationPhotos'])
+            && paid() > 0
+            && request.resource.data.verificationPhotos.size() > 0);
+      allow delete: if false;
+
+      // Checked messages. Nobody can write here from the app.
+      match /messages/{messageId} {
+        function order() { return get(/databases/$(database)/documents/requests/$(requestId)).data; }
+        allow read: if signedIn() && (order().studentId == uid()
+          || order().get('assignedWriterId', null) == uid() || isAdmin());
+        allow write: if false;
+      }
+    }
+
+    // Unchecked messages. Only the sender and admins can see them.
+    match /chat_outbox/{messageId} {
+      function order() {
+        return get(/databases/$(database)/documents/requests/$(request.resource.data.requestId)).data;
+      }
+      allow read: if signedIn() && (resource.data.senderId == uid() || isAdmin());
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['requestId', 'senderId', 'text', 'status', 'createdAt'])
+        && request.resource.data.senderId == uid()
+        && request.resource.data.status == 'pending'
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 1000
+        && (order().studentId == uid() || order().get('assignedWriterId', null) == uid() || isAdmin());
+      allow update: if false;
+      allow delete: if signedIn() && resource.data.senderId == uid() && resource.data.status == 'blocked';
+    }
+
+    match /contact_flags/{flagId} { allow read: if isAdmin(); }
+    match /chat_safety/{userId} { allow read: if isAdmin(); }
+
+    match /notifications/{notificationId} {
+      function isTarget() {
+        return signedIn() && (resource.data.targetUserId == uid()
+          || (resource.data.targetUserId == 'admin' && isAdmin()));
+      }
+      allow read: if isTarget();
+      allow create: if signedIn()
+        && (request.resource.data.targetUserId in [uid(), 'admin'] || isAdmin());
+      allow update: if isTarget() && changed().hasOnly(['isRead']);
+      allow delete: if isTarget();
+    }
+
+    match /enquiries/{enquiryId} {
+      allow create: if signedIn() && request.resource.data.userId == uid();
+      allow read, update: if isAdmin();
+    }
+
+    match /pricing/{city} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    match /settings/{document} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+  }
+}

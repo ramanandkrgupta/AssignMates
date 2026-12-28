@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:equatable/equatable.dart';
+import 'handwriting_model.dart';
 
 class AppUser extends Equatable {
   final String uid;
@@ -18,6 +19,10 @@ class AppUser extends Equatable {
   final List<String> sampleWorkUrls; // URLs of uploaded sample work (max 4)
   final bool isAvailable;
 
+  // Written by admins only, so toMap leaves both out.
+  final List<String> approvedSampleUrls;
+  final HandwritingReview? handwriting;
+
   const AppUser({
     required this.uid,
     this.displayName,
@@ -34,6 +39,8 @@ class AppUser extends Equatable {
     this.fcmToken,
     this.sampleWorkUrls = const [],
     this.isAvailable = false,
+    this.approvedSampleUrls = const [],
+    this.handwriting,
   });
 
   Map<String, dynamic> toMap() {
@@ -73,6 +80,10 @@ class AppUser extends Equatable {
       fcmToken: map['fcmToken'],
       sampleWorkUrls: List<String>.from(map['sampleWorkUrls'] ?? []),
       isAvailable: map['isAvailable'] ?? false,
+      approvedSampleUrls: List<String>.from(map['approvedSampleUrls'] ?? []),
+      handwriting: map['handwriting'] == null
+          ? null
+          : HandwritingReview.fromMap(Map<String, dynamic>.from(map['handwriting'])),
     );
   }
 
@@ -93,5 +104,7 @@ class AppUser extends Equatable {
         fcmToken,
         sampleWorkUrls,
         isAvailable,
+        approvedSampleUrls,
+        handwriting,
       ];
 }

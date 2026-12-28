@@ -1,6 +1,6 @@
 # App review
 
-Findings from reading all of the app's Dart code and both notification services, December 2026. The analyzer and tests were run; the app itself was not run on a phone, so items marked *check on device* need a quick manual test.
+Open findings from reading all of the app's Dart code and both notification services, December 2026. Line numbers are from before the MVC change. The analyzer and tests were run; the app itself was not run on a phone, so items marked *check on device* need a quick manual test.
 
 Security and payment-protection findings are kept outside this repo.
 
@@ -14,22 +14,9 @@ Security and payment-protection findings are kept outside this repo.
 
 ## Bugs
 
-### Fix first: these break orders
+B1 to B10, B17 and B21 are fixed.
 
-| ID | Problem | Where |
-|---|---|---|
-| B1 | **Verifying late moves an order backwards.** The Verify bar stays visible until used, even on assigned or paid orders. Pressing it then sets the status back to `verified`: the student loses the pay button and can cancel again. Show it only for `created`. | `admin_orders_screen.dart:403`, `:651` |
-| B2 | **Failed uploads are silent.** An upload error returns `null` and the order is saved without that file. A writer can also submit proof with zero photos. Stop and show an error. | `cloudinary_service.dart`, `create_request_screen.dart:400`, `writer_orders_screen.dart:289` |
-| B3 | **On the web version, no attachment uploads.** It uses a file path, which browsers do not provide, and B2 hides the failure. Use file bytes on web. | `cloudinary_service.dart:14` |
-| B4 | **The writer cannot see the deadline, delivery address, their pay, or student videos.** None are on the writer card. | `writer_orders_screen.dart:80`, `:212` |
-| B5 | **Extra voice notes are lost to staff.** Students can record several, but admins and writers see only the first. | `admin_orders_screen.dart:575`, `writer_orders_screen.dart:212` |
-| B6 | **New orders send every notification twice**, once from the app and once from the Node service. | `create_request_screen.dart:456`, `:470` |
-| B7 | **A cancelled order does not notify the writer**, who may keep working. | `request_history_screen.dart:316`, `admin_orders_screen.dart:860` |
-| B8 | **A writer is not told when the student has paid**, which is their signal to start. | `request_history_screen.dart:113` |
-| B9 | **A writer cannot be replaced.** The Assign button disappears after the first assignment, and the price cannot be edited afterwards. The dialog that could edit it exists but nothing opens it. | `admin_orders_screen.dart:363`, `:886` |
-| B10 | **The student cannot ask for corrections.** The only choice at proof stage is Verify & Accept. | `request_history_screen.dart:807` |
-
-### Fix next
+### Still open
 
 | ID | Problem | Where |
 |---|---|---|
@@ -39,11 +26,10 @@ Security and payment-protection findings are kept outside this repo.
 | B14 | **Foreground alerts can multiply.** Each in-app banner calls `init()` again, which adds another message listener. | `notification_handler.dart:73`, `notification_service.dart:38` |
 | B15 | **Signing out keeps the push token.** On a shared phone, the next person gets the previous user's order alerts. Refreshed tokens are also not saved. | `auth_service.dart:43` |
 | B16 | **The admin unread badge does not clear.** "Mark all read" skips notifications addressed to `admin`. Admins also get no in-app banner for new orders. | `firestore_service.dart:179`, `notification_handler.dart:52` |
-| B17 | **Timeline entries can be lost.** The Node service rewrites the whole `timeline` list, so a step added at the same moment is overwritten. | `notification-service/index.js` |
 | B18 | **Tapping a notification does not open the order.** | `notification_screen.dart`, `notification_handler.dart` |
 | B19 | **Call and WhatsApp buttons may do nothing on Android 11+.** The manifest lacks the `tel` and `https` entries that `canLaunchUrl` needs. *Check on device.* | `AndroidManifest.xml` |
 | B20 | **Writers always see 0 active and 0 completed** on their profile, because it counts orders they placed as a student. | `stats_provider.dart` |
-| B21 | **An empty order can be submitted** when instructions are in list mode. | `create_request_screen.dart:383` |
+| B22 | **Web payment may not start.** In a web preview, the Razorpay plugin did not answer (`MissingPluginException`). *Check in a real browser.* | `web_payment_helper_web.dart` |
 
 ## User interface
 
@@ -64,7 +50,6 @@ Security and payment-protection findings are kept outside this repo.
 | Problem | Suggestion |
 |---|---|
 | Home is a welcome message and a black button that does nothing. | Show today's work: due soonest first, new offers, this week's earnings. |
-| Messages is a permanent empty page. | Remove it until chat exists. |
 | No completed orders, earnings or payment history. | Add an Earnings tab. |
 | No way to refuse an order. | Accept or decline, with a time limit. |
 
@@ -72,11 +57,9 @@ Security and payment-protection findings are kept outside this repo.
 
 | Problem | Suggestion |
 |---|---|
-| Assign Writer shows only name, active count and a call button. **Your main rule, same college or nearby, is not on the screen.** | Show college, area, rating, on-time rate and load, with the best match first. |
 | Each order is a full-size card, and every order ever placed is loaded each time. | A compact list with search and filters, loading 25 at a time. |
 | The tabs "Ongoing", "Paid" and "Final" do not say what needs attention. | A "Needs action" list: unassigned, unpaid, late, proof waiting. |
 | The Users list has no search, and one tap makes someone an admin with no confirmation or record. | Search, a confirmation dialog, and an audit entry. |
-| Tapping a writer does nothing. | A writer page: samples, orders, ratings, payments, suspend. |
 
 ### All screens
 
@@ -89,11 +72,11 @@ Security and payment-protection findings are kept outside this repo.
 
 | Finding | Suggestion |
 |---|---|
-| Business rules live inside screens, and three screens are close to 1,000 lines. | Move pricing, status changes and payments into services with tests. |
 | Statuses are plain strings in over 10 files. The admin and student screens number the steps differently. | One `OrderStatus` enum with its label, colour and step. |
-| 1 of 3 tests passes, and it checks nothing in the app. | Start with pricing and status changes. |
 | No development Firebase project. | Create one before the next feature. |
 | No crash reporting or analytics. | Add Crashlytics and a few events. |
+| `widget_test.dart` is the Flutter template and fails; `simulation_test.dart` needs live Firebase. | Delete both. |
+| Older screens (sign-in, profile, pricing, support, users) still call services directly. | Move each to a controller when you next change it. |
 | No CI. | Run analyze and tests on every pull request. |
 | `npm audit` reports 28 issues in `notification-service` (4 critical, 16 high). | Start by upgrading `firebase-admin`. |
 | Leftover files: icon scripts, `analyze_output.txt`, `Plan.mdc`, empty `play-store.txt`, two one-off Dart scripts. | Delete after a quick look. |

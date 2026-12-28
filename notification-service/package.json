@@ -4,7 +4,9 @@
     "description": "Persistent listener for Firestore notifications",
     "main": "index.js",
     "scripts": {
-        "start": "node index.js"
+        "start": "node index.js",
+        "test": "node --test test/contact_filter.test.js",
+        "test:emulator": "npx firebase-tools@14 emulators:exec --config ../firebase.json --only firestore --project demo-assignmates \"node --test test/service.emulator.js test/rules.emulator.js\""
     },
     "dependencies": {
         "firebase-admin": "^11.11.0",
@@ -12,5 +14,9 @@
     },
     "engines": {
         "node": ">=16.0.0"
+    },
+    "devDependencies": {
+        "@firebase/rules-unit-testing": "^4.0.1",
+        "firebase": "^11.0.0"
     }
 }

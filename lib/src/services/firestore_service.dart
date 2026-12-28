@@ -7,6 +7,9 @@ import '../models/pricing_model.dart';
 import '../models/enquiry_model.dart';
 import '../models/payment_model.dart';
 import '../models/timeline_step.dart';
+import '../models/chat_message_model.dart';
+import '../models/handwriting_model.dart';
+import '../models/writer_profile_model.dart';
 
 // ... (existing constants)
 
@@ -34,8 +37,15 @@ class FirestoreService {
     await _db.collection('users').doc(uid).update(data);
   }
 
+  String newRequestId() => _db.collection('requests').doc().id;
+
   Future<void> createRequest(RequestModel request) async {
     await _db.collection('requests').doc(request.id).set(request.toMap());
+  }
+
+  Future<RequestModel?> getRequest(String requestId) async {
+    final doc = await _db.collection('requests').doc(requestId).get();
+    return doc.exists ? RequestModel.fromMap(doc.data()!) : null;
   }
 
   Future<AppUser?> getUser(String uid) async {
@@ -240,11 +250,18 @@ class FirestoreService {
 
   // --- New Methods for Detailed Flow ---
 
-  Future<void> addPayment(String requestId, PaymentTransaction payment) async {
+  /// Saves the payment, the new status and the timeline step in one write, so
+  /// an interrupted connection cannot leave an order half updated.
+  Future<void> recordPayment(String requestId, PaymentTransaction payment, TimelineStep step,
+      {required bool clearsBalance}) async {
     await _db.collection('requests').doc(requestId).update({
       'payments': FieldValue.arrayUnion([payment.toMap()]),
-      'paymentStatus': payment.amount > 0 ? 'paid' : 'unpaid',
+      'paymentStatus': clearsBalance ? 'fully_paid' : 'half_paid',
+      // Stays true after the final payment: the order was paid in two parts.
+      if (!clearsBalance) 'isHalfPayment': true,
       'paidAmount': FieldValue.increment(payment.amount),
+      'status': step.status,
+      'timeline': FieldValue.arrayUnion([step.toMap()]),
     });
   }
 
@@ -264,6 +281,66 @@ class FirestoreService {
       data.addAll(additionalData);
     }
     await _db.collection('requests').doc(requestId).update(data);
+  }
+
+  // --- Writer Profiles (safe for students to read) ---
+
+  Stream<List<WriterProfile>> getWriterProfilesStream() {
+    return _db.collection('writer_profiles').snapshots().map(
+        (snapshot) => snapshot.docs.map((doc) => WriterProfile.fromMap(doc.data())).toList());
+  }
+
+  Future<WriterProfile?> getWriterProfile(String writerId) async {
+    final doc = await _db.collection('writer_profiles').doc(writerId).get();
+    return doc.exists ? WriterProfile.fromMap(doc.data()!) : null;
+  }
+
+  Future<void> saveHandwritingReview(String writerId, HandwritingReview review,
+      {required List<String> approvedSampleUrls, required String reviewedBy}) async {
+    await _db.collection('users').doc(writerId).update({
+      'approvedSampleUrls': approvedSampleUrls,
+      'handwriting': {
+        ...review.toMap(),
+        'reviewedBy': reviewedBy,
+        'reviewedAt': DateTime.now().millisecondsSinceEpoch,
+      },
+    });
+  }
+
+  // --- Order Chat ---
+
+  /// Messages the server has checked and delivered, oldest first.
+  Stream<List<ChatMessage>> getOrderMessagesStream(String requestId) {
+    return _db
+        .collection('requests')
+        .doc(requestId)
+        .collection('messages')
+        .orderBy('createdAt', descending: true)
+        .limit(200)
+        .snapshots()
+        .map((snapshot) => snapshot.docs.reversed
+            .map((doc) => ChatMessage.fromMap(doc.id, doc.data()))
+            .toList());
+  }
+
+  /// Messages still being checked, or blocked. Admins see everyone's; others
+  /// must pass their own [senderId].
+  Stream<List<ChatMessage>> getOrderOutboxStream(String requestId, {String? senderId}) {
+    Query<Map<String, dynamic>> query =
+        _db.collection('chat_outbox').where('requestId', isEqualTo: requestId);
+    if (senderId != null) query = query.where('senderId', isEqualTo: senderId);
+    return query.snapshots().map((snapshot) =>
+        snapshot.docs.map((doc) => ChatMessage.fromMap(doc.id, doc.data())).toList());
+  }
+
+  Future<void> sendChatMessage({required String requestId, required String senderId, required String text}) async {
+    await _db.collection('chat_outbox').add({
+      'requestId': requestId,
+      'senderId': senderId,
+      'text': text,
+      'status': 'pending',
+      'createdAt': FieldValue.serverTimestamp(),
+    });
   }
 
   // --- Enquiry Methods ---

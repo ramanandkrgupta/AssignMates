@@ -1,6 +1,6 @@
 # Order lifecycle
 
-How an order moves today, taken from the code. The planned lifecycle is in [automation-plan.md](automation-plan.md#target-order-lifecycle).
+How an order moves today. The rules are in `lib/src/models/order_rules.dart`, and `firestore.rules` enforces the same moves. The planned lifecycle is in [automation-plan.md](automation-plan.md#target-order-lifecycle).
 
 ## Flow
 
@@ -12,13 +12,16 @@ stateDiagram-v2
   created --> assigned: admin can skip verification
   assigned --> in_progress: student pays 50% or 100%
   in_progress --> review_pending: writer uploads proof
+  review_pending --> in_progress: student asks for a correction
   review_pending --> payment_remaining_pending: student accepts, 50% was paid
   review_pending --> delivering: student accepts, 100% was paid
   payment_remaining_pending --> delivering: student pays the rest
   delivering --> completed: admin marks delivered
 ```
 
-Students can cancel in `created`, `verified`, `assigned` and `payment_pending`. An admin can cancel any open order.
+Students can cancel until they pay. An admin can cancel any open order; if money was paid, Order History shows a refund due.
+
+An admin can replace the writer until proof is submitted. The price is fixed after the first payment.
 
 `payment_pending` is handled throughout the code, but nothing sets it. An `assigned` order is the one waiting for payment.
 
@@ -26,22 +29,25 @@ Students can cancel in `created`, `verified`, `assigned` and `payment_pending`. 
 
 | New status | Done by | Screen | Notified |
 |---|---|---|---|
-| `created` | Student | Create request | Student and admin (twice each, see B6) |
+| `created` | Student | Create request | Student, admin |
 | `verified` | Admin | Order board | Student |
 | `assigned` | Admin | Assign writer | Student, writer |
-| `in_progress` | Student payment, or writer's Start Work | Orders | Payment: student, admin. Start Work: student |
+| `in_progress` | Student payment, or an admin recording one | Orders | Student, admin, writer |
 | `review_pending` | Writer | Writer orders | Student, admin |
-| `payment_remaining_pending` | Student | Verify & Accept | **Nobody, and no timeline entry** |
-| `delivering` | Student | Verify & Accept, or final payment | Accept: **nobody, no timeline entry**. Payment: student, admin |
-| `completed` | Admin | Order board | Student |
-| `cancelled` | Student or admin | Orders | By student: admin. By admin: student. **Never the writer** |
+| `in_progress` again | Student | Ask for a correction | Admin, writer |
+| `payment_remaining_pending` | Student | Verify & Accept | Admin, writer |
+| `delivering` | Student | Verify & Accept, or final payment | Accept: admin, writer. Payment: student, admin |
+| `completed` | Admin, when nothing is unpaid | Order board | Student, writer |
+| `cancelled` | Student or admin | Orders | By student: admin, writer. By admin: student, writer |
+
+There is no Start Work button: payment starts the work.
 
 ## What still happens outside the app
 
 - Taking orders that arrive on WhatsApp and typing or forwarding the details
 - Posting to writer groups and finding someone who accepts
 - Choosing a writer from the same college or nearby
-- Agreeing the writer's payment and paying them
+- Paying the writer (the agreed amount is saved on the order)
 - Booking a courier, or arranging self-delivery and its charge
-- Telling the writer the deadline and delivery address (the writer screen shows neither)
-- Corrections after proof, replacing a writer who drops out, and refunds
+- Giving the writer the exact delivery address, when the writer delivers
+- Sending refunds, in the Razorpay dashboard

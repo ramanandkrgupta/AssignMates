@@ -1,5 +1,8 @@
 const admin = require('firebase-admin');
 const express = require('express');
+const { processOutboxMessage } = require('./lib/chat');
+const { syncWriterProfiles } = require('./lib/profiles');
+const { hasUnsentStep, processTimeline } = require('./lib/timeline');
 
 // Initialize Express (required for Render/Fly health checks and port binding)
 const app = express();
@@ -65,141 +68,41 @@ const unsubscribe = db.collection('notifications')
     });
 
 
-// --- Request Listener (Timeline Logic) ---
-console.log("Starting Requests Listener...");
+// --- Request Listener (order timeline -> notifications) ---
+db.collection('requests').onSnapshot((snapshot) => {
+    for (const change of snapshot.docChanges()) {
+        if (change.type === 'removed' || !hasUnsentStep(change.doc.data())) continue;
+        processTimeline(db, change.doc.id)
+            .catch((error) => console.error(`[Timeline] ${change.doc.id}:`, error));
+    }
+}, (error) => {
+    console.error("Firestore Requests Listener Error:", error);
+});
 
-// Listen to 'requests' collection for timeline updates
-const unsubscribeRequests = db.collection('requests')
-    .onSnapshot(async (snapshot) => {
-        for (const change of snapshot.docChanges()) {
-            // Only care about Added or Modified
-            if (change.type === 'added' || change.type === 'modified') {
-                const doc = change.doc;
-                const data = doc.data();
-                const requestId = doc.id;
-                const timeline = data.timeline || [];
-                const studentId = data.studentId;
+// --- Chat: check each message before the other person can read it ---
+db.collection('chat_outbox').where('status', '==', 'pending').onSnapshot((snapshot) => {
+    for (const change of snapshot.docChanges()) {
+        if (change.type !== 'added') continue;
+        // Never log message text.
+        processOutboxMessage(db, change.doc.id)
+            .then((result) => console.log(`[Chat] ${change.doc.id}: ${result}`))
+            .catch((error) => console.error(`[Chat] ${change.doc.id}:`, error));
+    }
+}, (error) => {
+    console.error("Firestore Chat Listener Error:", error);
+});
 
-                let needsUpdate = false;
-                const updatedTimeline = matchTimeline(timeline); // Create copy
+// --- Public writer profiles, without personal details ---
+let firstProfileSync = true;
+db.collection('users').where('role', '==', 'writer').onSnapshot((snapshot) => {
+    const isFirst = firstProfileSync;
+    firstProfileSync = false;
+    syncWriterProfiles(db, snapshot, isFirst)
+        .catch((error) => console.error('[Profiles]', error));
+}, (error) => {
+    console.error("Firestore Writers Listener Error:", error);
+});
 
-                for (let i = 0; i < updatedTimeline.length; i++) {
-                    const step = updatedTimeline[i];
-                    // Ensure notificationsSent exists
-                    if (!step.notificationsSent) step.notificationsSent = {};
-
-                    // 1. Notify Admin
-                    if (step.notificationsSent['admin'] === false) {
-                        console.log(`[Request Watcher] New Step '${step.title}' in Request ${requestId} -> Notify Admin`);
-
-                        await sendPushNotificationToTarget(
-                            'admin',
-                            `New Request Update: ${step.title}`,
-                            `Request #${requestId}: ${step.description}`,
-                            'request_update',
-                            { requestId: requestId }
-                        );
-
-                        step.notificationsSent['admin'] = true;
-                        needsUpdate = true;
-                    }
-
-                    // 2. Notify Student
-                    if (step.notificationsSent['student'] === false) {
-                        console.log(`[Request Watcher] New Step '${step.title}' in Request ${requestId} -> Notify Student ${studentId}`);
-
-                        await sendPushNotificationToTarget(
-                            studentId,
-                            `Order Update: ${step.title}`,
-                            step.description,
-                            'request_update',
-                            { requestId: requestId }
-                        );
-
-                        step.notificationsSent['student'] = true;
-                        needsUpdate = true;
-                    }
-
-                    // 3. Notify Writer (if assigned)
-                    if (step.notificationsSent['writer'] === false && data.assignedWriterId) {
-                        console.log(`[Request Watcher] New Step '${step.title}' in Request ${requestId} -> Notify Writer ${data.assignedWriterId}`);
-
-                        await sendPushNotificationToTarget(
-                            data.assignedWriterId,
-                            `Assignment Update: ${step.title}`,
-                            step.description,
-                            'request_update',
-                            { requestId: requestId }
-                        );
-
-                        step.notificationsSent['writer'] = true;
-                        needsUpdate = true;
-                    }
-                }
-
-                if (needsUpdate) {
-                    console.log(`[Request Watcher] Updating timeline for Request ${requestId} to mark notifications as sent.`);
-                    await db.collection('requests').doc(requestId).update({
-                        timeline: updatedTimeline
-                    });
-                }
-            }
-        }
-    }, (error) => {
-        console.error("Firestore Requests Listener Error:", error);
-    });
-
-// Helper for deep copy to avoid mutations issues
-function matchTimeline(timeline) {
-    return timeline.map(step => ({
-        ...step,
-        notificationsSent: { ...(step.notificationsSent || {}) }
-    }));
-}
-
-
-// Refactored helper to send notification directly without creating a 'notification' doc first
-// (or we can create one if we want audit trail, but user asked for logic here)
-// Actually, creating a notification doc is good for history. Let's reuse existing flow or just send directly?
-// User said "if notification not sent then sent to admin...".
-// Existing flow creates a doc, then that doc triggers send. 
-// If we send DIRECTLY here, we skip the 'notifications' collection doc creation (or create it as 'sent').
-// Let's send DIRECTLY to be fast and simple, but creating a doc in 'notifications' collection is better for "History" screen.
-// So let's create a notification doc as "sent" or "pending"?
-// If we create it as "pending", the OTHER listener will pick it up and send it. DOUBLE SEND?
-// NO.
-// Option A: Create doc in 'notifications' keys status='pending'. Let the other listener handle it.
-// Option B: Send directly.
-// The user wants backend to handle it.
-// I will reuse `sendPushNotification` logic but adapted.
-// Actually, to show in "Notification History Screen" for the user, we MUST create a document in `notifications` collection.
-// So:
-// 1. Check logic.
-// 2. Create `notifications` doc.
-// 3. Mark timeline as sent.
-// 4. The `notifications` listener will pick up the new doc and send the push.
-// WAIT. If I create a notification doc, simply creating it is enough?
-// Yes.
-// BUT, the existing listener watches 'notifications'.
-// So if I insert a doc into 'notifications', the existing listener will fire and send the push.
-// So I just need to insert into `notifications`.
-
-async function sendPushNotificationToTarget(targetUserId, title, body, type, payload) {
-    // Just create the notification document. The existing listener will handle the actual FCM sending.
-    // This ensures it appears in the User's notification history too!
-    await db.collection('notifications').add({
-        targetUserId: targetUserId,
-        title: title,
-        body: body,
-        status: 'pending', // <--- This triggers the other listener!
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-        type: type,
-        payload: payload,
-        isRead: false
-    });
-}
-
-// Core Logic (adapted from original Cloud Function)
 // Core Logic (adapted from original Cloud Function)
 async function sendPushNotification(docId, data) {
     const targetUserId = data.targetUserId;

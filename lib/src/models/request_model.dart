@@ -34,6 +34,10 @@ class RequestModel {
   final String? cancellationReason;
   final String? estimatedDeliveryTime; // e.g. "Today 5 pm"
   final DateTime? deliveryCompletedAt;
+  final String? deliveryArea; // College and city only; the writer sees this
+  final double? writerPayout; // What the writer earns, in rupees
+  final String? revisionNote; // Latest correction the student asked for
+  final int revisionCount;
 
   RequestModel({
     required this.id,
@@ -63,7 +67,17 @@ class RequestModel {
     this.cancellationReason,
     this.estimatedDeliveryTime,
     this.deliveryCompletedAt,
+    this.deliveryArea,
+    this.writerPayout,
+    this.revisionNote,
+    this.revisionCount = 0,
   });
+
+  /// The same order with [steps] as its history.
+  RequestModel copyWithTimeline(List<TimelineStep> steps) => RequestModel.fromMap({
+        ...toMap(),
+        'timeline': steps.map((step) => step.toMap()).toList(),
+      });
 
   Map<String, dynamic> toMap() {
     return {
@@ -94,6 +108,10 @@ class RequestModel {
       'cancellationReason': cancellationReason,
       'estimatedDeliveryTime': estimatedDeliveryTime,
       'deliveryCompletedAt': deliveryCompletedAt?.millisecondsSinceEpoch,
+      'deliveryArea': deliveryArea,
+      'writerPayout': writerPayout,
+      'revisionNote': revisionNote,
+      'revisionCount': revisionCount,
     };
   }
 
@@ -135,6 +153,10 @@ class RequestModel {
       cancellationReason: map['cancellationReason'],
       estimatedDeliveryTime: map['estimatedDeliveryTime'],
       deliveryCompletedAt: map['deliveryCompletedAt'] != null ? DateTime.fromMillisecondsSinceEpoch(map['deliveryCompletedAt']) : null,
+      deliveryArea: map['deliveryArea'],
+      writerPayout: (map['writerPayout'] as num?)?.toDouble(),
+      revisionNote: map['revisionNote'],
+      revisionCount: map['revisionCount'] ?? 0,
     );
   }
 

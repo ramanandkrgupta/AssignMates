@@ -3,20 +3,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter/services.dart';
 import '../../services/firestore_service.dart';
-import '../student/create_request_screen.dart';
 import 'assign_writer_screen.dart';
 import '../../models/request_model.dart';
 import '../../models/user_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/notification_provider.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:intl/intl.dart';
-import '../../widgets/audio_player_widget.dart';
+import '../../models/order_rules.dart';
+import '../../controllers/admin_order_controller.dart';
+import '../../widgets/run_action.dart';
+import '../../widgets/order_attachments.dart';
+import '../common/order_chat_screen.dart';
 import '../../widgets/animated_notification_icon.dart';
-import '../common/media_viewer_screen.dart';
-import '../../services/notification_service.dart';
-import '../../models/timeline_step.dart';
 import 'admin_previous_orders_screen.dart';
 import '../common/notification_screen.dart';
 
@@ -339,14 +337,19 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen> {
                     // Media Preview Section
                     Text('ATTACHED DOCUMENTS', style: GoogleFonts.outfit(color: Colors.white38, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 1)),
                     const SizedBox(height: 10),
-                    _buildMediaSection(request),
+                    OrderAttachments(request: request),
 
                     const SizedBox(height: 15),
                     // Progress
                     Theme(
                       data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
                       child: ExpansionTile(
-                        title: Text('Track Progress', style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 14)),
+                        title: Text(
+                          request.canAssignWriter && request.assignedWriterId == null ? 'Assign a writer' : 'Progress and writer',
+                          style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 14, color: const Color(0xFFFFAF00)),
+                        ),
+                        iconColor: const Color(0xFFFFAF00),
+                        collapsedIconColor: const Color(0xFFFFAF00),
                         childrenPadding: const EdgeInsets.only(left: 8, bottom: 8),
                         tilePadding: EdgeInsets.zero,
                         children: [
@@ -360,7 +363,7 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen> {
                                 ? 'Assigned to Writer'
                                 : 'Writer has been assigned',
                             currentStep,
-                            trailing: (request.assignedWriterId == null && request.status != 'cancelled')
+                            trailing: request.canAssignWriter
                                 ? ElevatedButton(
                                     onPressed: () {
                                       Navigator.push(
@@ -378,7 +381,8 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen> {
                                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                     ),
-                                    child: Text('ASSIGN', style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 10)),
+                                    child: Text(request.assignedWriterId == null ? 'ASSIGN' : 'CHANGE',
+                                        style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 10)),
                                   )
                                 : null,
                           ),
@@ -400,8 +404,23 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen> {
 
                     const SizedBox(height: 15),
                     // Verification Action Bar
-                    if (!request.isPageCountVerified && request.status != 'cancelled')
+                    if (request.canVerify) ...[
+                      Text('Before you verify, check the files for a name, phone number or address. The writer will see them.',
+                          style: GoogleFonts.outfit(color: Colors.white70, fontSize: 12)),
+                      const SizedBox(height: 8),
                       _buildVerificationBar(request),
+                      const SizedBox(height: 12),
+                    ],
+                    if (request.canRecordPayment)
+                      SizedBox(
+                        width: double.infinity,
+                        child: TextButton(
+                          onPressed: () => _recordPayment(request),
+                          child: const Text('Record a payment made outside the app',
+                              style: TextStyle(color: Color(0xFFFFAF00))),
+                        ),
+                      ),
+                    OrderChatButton(request: request, role: 'admin'),
                   ],
                 ),
               ),
@@ -449,43 +468,33 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen> {
               IconButton(
                 icon: const Icon(Icons.save, color: Color(0xFFFFAF00)),
                 onPressed: () async {
-                   await ref.read(firestoreServiceProvider).updateRequest(request.id, {
-                     'estimatedDeliveryTime': deliveryController.text,
-                   });
-
-                   // Explicit notification for non-timeline update (Delivery Time)
-                   await ref.read(notificationServiceProvider).notifyUser(
-                     userId: request.studentId,
-                     title: 'Delivery Update 🚚',
-                     body: 'Your order is on the way! Estimated Delivery: ${deliveryController.text}',
-                     type: 'delivery_update',
-                     payload: {'requestId': request.id}
-                   );
-                   if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Delivery time updated!')));
+                  await runAction(
+                    context,
+                    () => ref.read(adminOrderControllerProvider).setDeliveryTime(request, deliveryController.text),
+                    success: 'Delivery time updated',
+                  );
                 },
               ),
             ],
           ),
-          if (request.status == 'delivering')
+          if (request.status == 'delivering' && !request.canComplete)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text('₹${request.balanceDue.toStringAsFixed(0)} is still unpaid. Collect it before you complete the order.',
+                  style: GoogleFonts.outfit(color: Colors.orangeAccent, fontSize: 13)),
+            ),
+          if (request.canComplete)
             Padding(
               padding: const EdgeInsets.only(top: 12),
               child: SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
                   onPressed: () async {
-                    await ref.read(firestoreServiceProvider).updateRequestStatusWithStep(
-                      request.id,
-                      'completed',
-                      TimelineStep(
-                        status: 'completed',
-                        title: 'Order Completed',
-                        description: 'Order delivered and completed.',
-                        timestamp: DateTime.now(),
-                        notificationsSent: {'student': false},
-                      ),
-                      additionalData: {'deliveryCompletedAt': DateTime.now().millisecondsSinceEpoch}
+                    await runAction(
+                      context,
+                      () => ref.read(adminOrderControllerProvider).complete(request.id),
+                      success: 'Order completed',
                     );
-                    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Order marked as Completed!')));
                   },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.green,
@@ -572,57 +581,6 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen> {
     );
   }
 
-  Widget _buildMediaSection(RequestModel request) {
-    final docs = request.attachmentUrls.where((url) {
-      final uri = url.toLowerCase().split('?').first;
-      return uri.contains('/pdfs/') || uri.endsWith('.pdf');
-    }).toList();
-    final images = request.attachmentUrls.where((url) {
-      final uri = url.toLowerCase().split('?').first;
-      return uri.contains('/images/') || uri.endsWith('.jpg') || uri.endsWith('.jpeg') || uri.endsWith('.png') || uri.endsWith('.webp') || uri.endsWith('.gif');
-    }).toList();
-    final videos = request.attachmentUrls.where((url) {
-      final uri = url.toLowerCase().split('?').first;
-      return uri.contains('/videos/') || uri.endsWith('.mp4') || uri.endsWith('.mov') || uri.endsWith('.avi') || uri.endsWith('.mkv');
-    }).toList();
-    final voiceNote = request.voiceNoteUrl;
-
-    return Column(
-      children: [
-        if (voiceNote != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: AudioPlayerWidget(url: voiceNote, label: 'Voice Note Attachment'),
-          ),
-        if (docs.isNotEmpty) _buildMediaButton('Documents', Icons.description_outlined, Colors.orange, () => _viewFiles(docs, 'Documents')),
-        if (images.isNotEmpty) _buildMediaButton('Photos', Icons.image_outlined, Colors.blue, () => _viewFiles(images, 'Photos')),
-        if (videos.isNotEmpty) _buildMediaButton('Videos', Icons.videocam_outlined, Colors.purple, () => _viewFiles(videos, 'Videos')),
-        if (request.attachmentUrls.isEmpty && voiceNote == null)
-           Text('No attachments', style: GoogleFonts.outfit(color: Colors.white12, fontSize: 12)),
-      ],
-    );
-  }
-
-  Widget _buildMediaButton(String label, IconData icon, Color color, VoidCallback onTap) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(12)),
-        child: Row(
-          children: [
-            Icon(icon, color: color, size: 20),
-            const SizedBox(width: 15),
-            Text(label, style: GoogleFonts.outfit(color: Colors.white, fontWeight: FontWeight.w500)),
-            const Spacer(),
-            const Icon(Icons.arrow_forward_ios, size: 12, color: Colors.white24),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildVerificationBar(RequestModel request) {
     final pageController = TextEditingController(text: request.pageCount.toString());
 
@@ -647,20 +605,11 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen> {
           const SizedBox(width: 15),
           ElevatedButton(
             onPressed: () async {
-              final count = int.tryParse(pageController.text) ?? request.pageCount;
-              await ref.read(firestoreServiceProvider).updateRequestStatusWithStep(
-                request.id,
-                'verified',
-                TimelineStep(
-                  status: 'verified',
-                  title: 'Order Verified',
-                  description: 'Admin verified order. Page Count: $count',
-                  timestamp: DateTime.now(),
-                  notificationsSent: {'student': false},
-                ),
-                additionalData: {'pageCount': count, 'isPageCountVerified': true}
+              await runAction(
+                context,
+                () => ref.read(adminOrderControllerProvider).verify(request.id, int.tryParse(pageController.text.trim())),
+                success: 'Order verified',
               );
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Order verified!')));
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFFFFAF00),
@@ -673,20 +622,6 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen> {
         ],
       ),
     );
-  }
-
-  void _viewFiles(List<String> urls, String title) {
-    if (urls.isNotEmpty) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => MediaViewerScreen(
-            urls: urls,
-            title: title,
-          ),
-        ),
-      );
-    }
   }
 
   Widget _buildVerticalStep(BuildContext context, int index, String title, String subtitle, int currentIndex, {bool isLast = false, Widget? trailing}) {
@@ -849,28 +784,12 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen> {
                       if (finalReason.isEmpty) finalReason = 'Other';
                     }
 
-                    await ref.read(firestoreServiceProvider).updateRequestStatusWithStep(
-                      req.id,
-                      'cancelled',
-                      TimelineStep(
-                        status: 'cancelled',
-                        title: 'Order Cancelled',
-                        description: 'Cancelled by Admin. Reason: $finalReason',
-                        timestamp: DateTime.now(),
-                        notificationsSent: {'student': false},
-                      ),
-                      additionalData: {
-                        'cancellationReason': finalReason,
-                        'cancelledBy': 'admin'
-                      }
+                    final cancelled = await runAction(
+                      context,
+                      () => ref.read(adminOrderControllerProvider).cancel(req.id, finalReason),
+                      success: 'Order #${req.id.substring(0, 5)} cancelled',
                     );
-
-                    if (context.mounted) {
-                      Navigator.pop(context);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Order #${req.id.substring(0, 5)} cancelled.'))
-                      );
-                    }
+                    if (cancelled && context.mounted) Navigator.pop(context);
                   },
                   style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
                   child: Text('CONFIRM CANCEL', style: GoogleFonts.outfit(fontWeight: FontWeight.bold)),
@@ -883,105 +802,44 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen> {
     );
   }
 
-  Future<void> _showAdminManageDialog(RequestModel req) async {
-    final pageCountController = TextEditingController(text: req.pageCount.toString());
-    final budgetController = TextEditingController(text: req.budget.toString());
-    String status = req.status;
-
-    await showDialog(
+  Future<void> _recordPayment(RequestModel request) async {
+    final amountController = TextEditingController(text: request.balanceDue.toStringAsFixed(0));
+    final referenceController = TextEditingController();
+    final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) {
-        return AlertDialog(
-          backgroundColor: const Color(0xFF1E1E1E),
-          title: Text('Manage Order #${req.id.substring(0, 5)}', style: GoogleFonts.outfit(fontWeight: FontWeight.bold, color: Colors.white)),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Instructions:', style: GoogleFonts.outfit(fontWeight: FontWeight.bold, color: Colors.white70)),
-                Text(req.instructions, style: GoogleFonts.outfit(color: Colors.white)),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: pageCountController,
-                  keyboardType: TextInputType.number,
-                  style: const TextStyle(color: Colors.white),
-                  decoration: const InputDecoration(
-                    labelText: 'Verify Page Count',
-                    labelStyle: TextStyle(color: Colors.white70),
-                    border: OutlineInputBorder(),
-                    enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: Colors.white24)),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: budgetController,
-                  keyboardType: TextInputType.number,
-                  style: const TextStyle(color: Colors.white),
-                  decoration: const InputDecoration(
-                    labelText: 'Set Final Budget (₹)',
-                    labelStyle: TextStyle(color: Colors.white70),
-                    border: OutlineInputBorder(),
-                    enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: Colors.white24)),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  initialValue: status,
-                  dropdownColor: const Color(0xFF1E1E1E),
-                  style: const TextStyle(color: Colors.white),
-                  decoration: const InputDecoration(
-                    labelText: 'Status',
-                    labelStyle: TextStyle(color: Colors.white70),
-                    border: OutlineInputBorder(),
-                    enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: Colors.white24)),
-                  ),
-                  items: const [
-                    DropdownMenuItem(value: 'created', child: Text('Created')),
-                    DropdownMenuItem(value: 'verified', child: Text('Verified')),
-                    DropdownMenuItem(value: 'assigned', child: Text('Assigned')),
-                    DropdownMenuItem(value: 'payment_pending', child: Text('Payment Pending')),
-                    DropdownMenuItem(value: 'in_progress', child: Text('In Progress')),
-                    DropdownMenuItem(value: 'review_pending', child: Text('Review Pending')),
-                    DropdownMenuItem(value: 'payment_remaining_pending', child: Text('Final Payment Pending')),
-                    DropdownMenuItem(value: 'delivering', child: Text('Delivering')),
-                    DropdownMenuItem(value: 'completed', child: Text('Completed')),
-                    DropdownMenuItem(value: 'cancelled', child: Text('Cancelled')),
-                  ],
-                  onChanged: (val) => status = val!,
-                ),
-              ],
+      builder: (context) => AlertDialog(
+        title: const Text('Record a payment'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Use this only for money received outside the app, such as cash or a payment link.'),
+            TextField(
+              controller: amountController,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Amount', prefixText: '₹ '),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text('Cancel', style: GoogleFonts.outfit(color: Colors.grey)),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                 final newPageCount = int.tryParse(pageCountController.text) ?? req.pageCount;
-                 final newBudget = double.tryParse(budgetController.text) ?? req.budget;
-
-                 await ref.read(firestoreServiceProvider).updateRequestStatus(
-                   req.id,
-                   status,
-                   additionalData: {
-                     'pageCount': newPageCount,
-                     'budget': newBudget,
-                     'isPageCountVerified': true,
-                   }
-                 );
-                 if (context.mounted) {
-                    Navigator.pop(context);
-                 }
-              },
-              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFAF00), foregroundColor: Colors.black),
-              child: Text('Update', style: GoogleFonts.outfit(fontWeight: FontWeight.bold)),
+            TextField(
+              controller: referenceController,
+              decoration: const InputDecoration(labelText: 'Reference, or "cash"'),
             ),
           ],
-        );
-      },
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Back')),
+          ElevatedButton(onPressed: () => Navigator.pop(context, true), child: const Text('Record')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await runAction(
+      context,
+      () => ref.read(adminOrderControllerProvider).recordManualPayment(
+            request.id,
+            amount: double.tryParse(amountController.text.trim()),
+            reference: referenceController.text.trim(),
+            adminId: ref.read(authStateProvider).value?.uid ?? '',
+          ),
+      success: 'Payment recorded',
     );
   }
 }

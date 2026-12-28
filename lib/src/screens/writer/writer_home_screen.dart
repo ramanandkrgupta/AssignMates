@@ -1,10 +1,11 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:cloudinary_public/cloudinary_public.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:photo_view/photo_view.dart';
+import '../../controllers/writer_controller.dart';
+import '../../widgets/run_action.dart';
 import '../../services/firestore_service.dart';
 import '../../models/user_model.dart';
 import '../../providers/auth_provider.dart';
@@ -27,66 +28,24 @@ class _WriterHomeScreenState extends ConsumerState<WriterHomeScreen> {
   bool _isUploading = false;
 
   Future<void> _uploadSampleWork(AppUser user) async {
-    final int currentCount = user.sampleWorkUrls.length;
-    if (currentCount >= 4) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('You can only upload up to 4 sample photos.')));
-      return;
-    }
-
-    FilePickerResult? result = await FilePicker.platform.pickFiles(
+    final result = await FilePicker.platform.pickFiles(
       type: FileType.image,
       allowMultiple: true,
+      withData: kIsWeb,
     );
+    if (result == null || result.files.isEmpty || !mounted) return;
 
-    if (result != null && result.files.isNotEmpty) {
-      if (!mounted) return;
-      setState(() => _isUploading = true);
-      try {
-        final cloudinary = CloudinaryPublic(
-          dotenv.env['CLOUDINARY_CLOUD_NAME']!,
-          dotenv.env['CLOUDINARY_UPLOAD_PRESET']!,
-          cache: false,
-        );
-
-        final int availableSlots = 4 - currentCount;
-        final filesToUpload = result.files.take(availableSlots).toList();
-
-        if (result.files.length > availableSlots) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Only the first $availableSlots selected photos will be uploaded.')));
-        }
-
-        List<String> newUrls = [];
-        for (var file in filesToUpload) {
-          if (file.path != null) {
-            CloudinaryResponse response = await cloudinary.uploadFile(
-              CloudinaryFile.fromFile(file.path!, resourceType: CloudinaryResourceType.Image),
-            );
-            newUrls.add(response.secureUrl);
-          }
-        }
-
-        final updatedList = List<String>.from(user.sampleWorkUrls)..addAll(newUrls);
-
-        await ref.read(firestoreServiceProvider).updateUser(user.uid, {'sampleWorkUrls': updatedList});
-
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Samples uploaded successfully!')));
-
-      } catch (e) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Upload failed: $e')));
-      } finally {
-        if (mounted) setState(() => _isUploading = false);
-      }
-    }
+    setState(() => _isUploading = true);
+    await runAction(
+      context,
+      () => ref.read(writerControllerProvider).addSamples(user, result.files),
+      success: 'Samples added. Students see them after an admin approves them.',
+    );
+    if (mounted) setState(() => _isUploading = false);
   }
 
-  Future<void> _deleteSampleWork(AppUser user, String url) async {
-    try {
-      final updatedList = List<String>.from(user.sampleWorkUrls)..remove(url);
-      await ref.read(firestoreServiceProvider).updateUser(user.uid, {'sampleWorkUrls': updatedList});
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Delete failed: $e')));
-    }
-  }
+  Future<void> _deleteSampleWork(AppUser user, String url) =>
+      runAction(context, () => ref.read(writerControllerProvider).removeSample(user, url));
 
   void _showImagePopup(String url) {
     showDialog(
@@ -354,6 +313,18 @@ class _WriterHomeScreenState extends ConsumerState<WriterHomeScreen> {
                                ),
                              ),
                              Positioned(
+                               left: 5,
+                               bottom: 5,
+                               child: Container(
+                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                 decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(8)),
+                                 child: Text(
+                                   user.approvedSampleUrls.contains(url) ? 'Approved' : 'Not approved yet',
+                                   style: const TextStyle(color: Colors.white, fontSize: 12),
+                                 ),
+                               ),
+                             ),
+                             Positioned(
                                top: 5,
                                right: 5,
                                child: InkWell(
@@ -372,7 +343,7 @@ class _WriterHomeScreenState extends ConsumerState<WriterHomeScreen> {
 
                    const SizedBox(height: 16),
 
-                    if (user.sampleWorkUrls.length < 4)
+                    if (user.sampleWorkUrls.length < WriterController.maxSamples)
                        Column(
                          children: [
                            ElevatedButton.icon(
@@ -389,7 +360,8 @@ class _WriterHomeScreenState extends ConsumerState<WriterHomeScreen> {
                            ),
                            const SizedBox(height: 12),
                            Text(
-                             'You can upload any 4 photoes as sample',
+                             'Up to 4 photos. Do not show your name, face, roll number or phone number.\nStudents never see your name or contact details.',
+                             textAlign: TextAlign.center,
                              style: GoogleFonts.outfit(fontSize: 12, color: Colors.grey[500]),
                            ),
                          ],

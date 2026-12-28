@@ -23,7 +23,7 @@ flowchart LR
   Node --> FCM --> App
 ```
 
-There is no application server. The app writes to Firestore directly, and the only backend code sends notifications. Firestore rules and indexes are not in the repo, so they can only be seen in the Firebase console.
+There is no application server. The app writes to Firestore directly, within the limits of `firestore.rules`. The Node service sends notifications, checks chat messages and builds public writer profiles. Indexes are not in the repo; they are in the Firebase console.
 
 ## App start and roles
 
@@ -44,17 +44,39 @@ Every new account is a student. An admin makes someone a writer or admin from th
 
 ```
 lib/src/
-  models/      Firestore document classes
-  providers/   auth, unread count, student order stats
-  services/    auth, Firestore, Cloudinary, notifications
-  screens/     auth, home, student, writer, admin, common
-  widgets/     shared widgets
-  utils/       Razorpay web / mobile switch
-notification-service/   Node process that sends push (in use)
+  models/        Model: data classes and rules (order_rules, pricing, handwriting)
+  controllers/   Controller: every action that changes an order, a sample or a chat
+  screens/       View: auth, home, student, writer, admin, common
+  widgets/       View: shared widgets
+  services/      Data access: auth, Firestore, Cloudinary, notifications
+  providers/     Riverpod: auth, unread count, student order stats
+  utils/         contact filter, attachments, errors, Razorpay web / mobile switch
+notification-service/   Node process: push, chat checks, writer profiles (in use)
 functions/              older Cloud Function for push (no package.json)
 ```
 
-`firestore_service.dart` is the only data layer. Screens call it directly, and most business logic (pricing, status changes, payment handling) lives inside the screen widgets.
+## Layers (MVC)
+
+```mermaid
+flowchart LR
+  View["View<br/>screens, widgets"] -->|user action| Controller["Controller<br/>controllers"]
+  Controller --> Model["Model<br/>models"]
+  Controller --> Data["Data access<br/>services"]
+  Data -->|live updates| View
+```
+
+| Layer | Does | Must not |
+|---|---|---|
+| Model | Holds data and answers questions such as `order.canWriterSubmitProof` | Import services, controllers or screens |
+| Controller | Checks the rule on the latest order, saves the change, notifies people | Import screens, widgets or Material |
+| View | Shows data, collects input, calls a controller through `runAction` | Change an order directly |
+| Service | Talks to Firestore, Cloudinary and Firebase | Contain business rules |
+
+`test/architecture_test.dart` fails if a file breaks these limits. Controllers throw `AppException` with a message that is safe to show; any other error becomes a general message.
+
+To add an order action: add the rule to `models/order_rules.dart` and `firestore.rules`, add a method to a controller, test it with `test/support/fakes.dart`, then call it from the screen.
+
+Sign-in, profile, pricing, support and user-role screens are older and still call services directly. Move each to a controller when you next change it.
 
 ## Data model
 
@@ -71,6 +93,7 @@ functions/              older Cloud Function for push (no package.json)
 | `fcmToken` | One device per user |
 | `isAvailable` | Writer's on/off switch |
 | `sampleWorkUrls` | Up to 4 writer samples |
+| `approvedSampleUrls`, `handwriting` | Admin's review of a writer. Only admins can write these |
 | `isWriterApproved`, `rating` | Stored, never used |
 
 ### `requests/{id}`
@@ -83,9 +106,13 @@ functions/              older Cloud Function for push (no package.json)
 | `budget` | Final price. 0 until an admin assigns a writer |
 | `finalAmount` | Copy of `budget` |
 | `status` | See [order-lifecycle.md](order-lifecycle.md) |
-| `timeline[]` | Status, title, description, time, and which roles were notified |
-| `payments[]`, `paidAmount`, `paymentStatus`, `isHalfPayment` | Payment record |
+| `timeline[]` | Status, title, description, time, which roles were notified, and optional wording per role (`roleMessages`) |
+| `payments[]`, `paidAmount`, `isHalfPayment` | Payment record. Never put personal details here |
+| `paymentStatus` | `unpaid`, `half_paid`, `fully_paid` or `refunded`. Older orders have `paid` |
 | `verificationPhotos[]` | Proof of finished work |
+| `writerPayout` | What the writer earns, in rupees |
+| `deliveryArea` | College and city, for the writer. Never the full address |
+| `revisionNote`, `revisionCount` | Corrections the student asked for |
 | `estimatedDeliveryTime` | Free text such as "Today 5 pm" |
 | `cancelledBy`, `cancellationReason` | `user` or `admin` |
 | `isPageCountVerified` | Set when an admin verifies |
@@ -95,6 +122,10 @@ functions/              older Cloud Function for push (no package.json)
 
 | Collection | Purpose |
 |---|---|
+| `requests/{id}/messages` | Delivered chat messages. Written only by the Node service |
+| `chat_outbox` | Messages being checked, or blocked |
+| `contact_flags`, `chat_safety` | Blocked attempts, and a strike count per user. Admins only |
+| `writer_profiles` | What students may know about a writer. Written only by the Node service |
 | `notifications` | One document per notification. `targetUserId` is a user ID, or `admin` for all admins. `status` goes from `pending` to `sent` |
 | `pricing` | One document per city plus `default`: A4 page price, Ed Sheet price, urgency surcharges |
 | `enquiries` | Support messages, and a record of each tap on WhatsApp or Call |
@@ -106,7 +137,7 @@ functions/              older Cloud Function for push (no package.json)
 - **Ed Sheet:** sheet price × sheets, no surcharge.
 - The city must match exactly, including capital letters. Otherwise the `default` price is used.
 
-The calculation exists twice, in `create_request_screen.dart` and `assign_writer_screen.dart`. Change both together.
+The calculation is `PricingModel.estimate`.
 
 ## Notifications
 

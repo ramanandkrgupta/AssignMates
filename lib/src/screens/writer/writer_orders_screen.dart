@@ -1,5 +1,5 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:file_picker/file_picker.dart';
@@ -7,15 +7,12 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:intl/intl.dart';
 import '../../models/request_model.dart';
 import '../../services/firestore_service.dart';
-import '../../services/cloudinary_service.dart';
-import '../../services/notification_service.dart';
 import '../../providers/auth_provider.dart';
-import '../../providers/notification_provider.dart';
-import '../../widgets/audio_player_widget.dart';
-import '../../widgets/animated_notification_icon.dart';
-import '../common/media_viewer_screen.dart';
-import '../common/notification_screen.dart';
-import '../../models/timeline_step.dart';
+import '../../models/order_rules.dart';
+import '../../controllers/writer_controller.dart';
+import '../../widgets/order_attachments.dart';
+import '../../widgets/run_action.dart';
+import '../common/order_chat_screen.dart';
 
 class WriterOrdersScreen extends ConsumerStatefulWidget {
   const WriterOrdersScreen({super.key});
@@ -78,9 +75,6 @@ class _WriterOrdersScreenState extends ConsumerState<WriterOrdersScreen> {
   }
 
   Widget _buildOrderCard(RequestModel request) {
-    // Show upload button for all active assigned states as requested
-    final bool canUpload = ['assigned', 'payment_pending', 'in_progress', 'payment_remaining_pending'].contains(request.status);
-
     return Container(
       margin: const EdgeInsets.only(bottom: 20),
       decoration: BoxDecoration(
@@ -113,6 +107,15 @@ class _WriterOrdersScreenState extends ConsumerState<WriterOrdersScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                _buildDetail(Icons.event, 'Due ${DateFormat('d MMM yyyy, h:mm a').format(request.deadline)}'),
+                if (request.deliveryArea?.isNotEmpty ?? false)
+                  _buildDetail(Icons.location_on_outlined, 'Deliver near ${request.deliveryArea}'),
+                _buildDetail(Icons.payments_outlined, request.writerPayout == null
+                    ? 'Your pay: ask the admin'
+                    : 'You earn ₹${request.writerPayout!.toStringAsFixed(0)}'),
+                if (request.revisionNote != null && request.status == 'in_progress')
+                  _buildNotice('Correction requested: ${request.revisionNote}', Colors.orange),
+                const SizedBox(height: 16),
                 _buildSectionTitle('INSTRUCTIONS'),
                 const SizedBox(height: 8),
                 Text(request.instructions, style: GoogleFonts.outfit(color: Colors.white70, fontSize: 14)),
@@ -120,37 +123,15 @@ class _WriterOrdersScreenState extends ConsumerState<WriterOrdersScreen> {
 
                 _buildSectionTitle('ATTACHMENTS'),
                 const SizedBox(height: 8),
-                _buildMediaSection(request),
+                OrderAttachments(request: request),
 
                 const SizedBox(height: 24),
-                if (request.status == 'assigned')
-                   SizedBox(
-                    width: double.infinity,
-                    height: 50,
-                    child: ElevatedButton.icon(
-                      onPressed: () async {
-                         await ref.read(firestoreServiceProvider).updateRequestStatusWithStep(
-                           request.id,
-                           'in_progress',
-                             TimelineStep(
-                             status: 'in_progress',
-                             title: 'Writer Started',
-                             description: 'Writer has started working',
-                             timestamp: DateTime.now(),
-                             notificationsSent: {'student': false},
-                           )
-                         );
-                      },
-                      icon: const Icon(Icons.play_arrow),
-                      label: Text('START WORK', style: GoogleFonts.outfit(fontWeight: FontWeight.bold)),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.green,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
-                    ),
-                  )
-                else if (canUpload)
+                if (request.needsFirstPayment)
+                  _buildNotice('Waiting for the student to pay. Please do not start yet.', Colors.blue)
+                else if (request.canWriterSubmitProof) ...[
+                  Text('Before you upload, check that no name or phone number is in the photos.',
+                      style: GoogleFonts.outfit(color: Colors.white54, fontSize: 12)),
+                  const SizedBox(height: 8),
                   SizedBox(
                     width: double.infinity,
                     height: 50,
@@ -166,8 +147,8 @@ class _WriterOrdersScreenState extends ConsumerState<WriterOrdersScreen> {
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       ),
                     ),
-                  )
-                else if (request.status == 'review_pending')
+                  ),
+                ] else if (request.status == 'review_pending')
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(12),
@@ -181,6 +162,8 @@ class _WriterOrdersScreenState extends ConsumerState<WriterOrdersScreen> {
                       ],
                     ),
                   ),
+                const SizedBox(height: 12),
+                OrderChatButton(request: request, role: 'writer'),
               ],
             ),
           ),
@@ -209,61 +192,26 @@ class _WriterOrdersScreenState extends ConsumerState<WriterOrdersScreen> {
     );
   }
 
-  Widget _buildMediaSection(RequestModel request) {
-    final docs = request.attachmentUrls.where((url) => url.toLowerCase().contains('.pdf')).toList();
-    final images = request.attachmentUrls.where((url) => ['.jpg', '.jpeg', '.png', '.webp'].any((ext) => url.toLowerCase().contains(ext))).toList();
-    final voiceNote = request.voiceNoteUrl;
-
-    return Column(
-      children: [
-        if (voiceNote != null) AudioPlayerWidget(url: voiceNote, label: 'Voice Note'),
-        if (docs.isNotEmpty)
-          _buildMediaItem('Documents (${docs.length})', Icons.description_outlined, Colors.orange, () => _viewFiles(docs, 'Documents'), downloadUrl: docs.length == 1 ? docs.first : null),
-        if (images.isNotEmpty)
-          _buildMediaItem('Images (${images.length})', Icons.image_outlined, Colors.blue, () => _viewFiles(images, 'Images'), downloadUrl: images.length == 1 ? images.first : null),
-        if (request.attachmentUrls.isEmpty && voiceNote == null)
-          Text('No attachments provided.', style: GoogleFonts.outfit(color: Colors.white24, fontSize: 12)),
-      ],
-    );
-  }
-
-  Widget _buildMediaItem(String label, IconData icon, Color color, VoidCallback onTap, {String? downloadUrl}) {
-    return ListTile(
-      onTap: onTap,
-      contentPadding: EdgeInsets.zero,
-      leading: Icon(icon, color: color),
-      title: Text(label, style: const TextStyle(color: Colors.white, fontSize: 14)),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
+  Widget _buildDetail(IconData icon, String text) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
         children: [
-          if (downloadUrl != null)
-            IconButton(
-              icon: const Icon(Icons.download, size: 18, color: Color(0xFFFFAF00)),
-              onPressed: () => _downloadFile(downloadUrl),
-              tooltip: 'Download',
-            ),
-          const Icon(Icons.arrow_forward_ios, size: 12, color: Colors.white24),
+          Icon(icon, size: 18, color: const Color(0xFFFFAF00)),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text, style: GoogleFonts.outfit(color: Colors.white, fontSize: 14))),
         ],
       ),
     );
   }
 
-  Future<void> _downloadFile(String url) async {
-    final uri = Uri.parse(url);
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Download started...')));
-      }
-    } else {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not start download'), backgroundColor: Colors.red));
-      }
-    }
-  }
-
-  void _viewFiles(List<String> urls, String title) {
-    Navigator.push(context, MaterialPageRoute(builder: (context) => MediaViewerScreen(urls: urls, title: title)));
+  Widget _buildNotice(String text, Color color) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(12)),
+      child: Text(text, style: GoogleFonts.outfit(color: Colors.white, fontSize: 14)),
+    );
   }
 
   Future<void> _callAdmin() async {
@@ -273,46 +221,15 @@ class _WriterOrdersScreenState extends ConsumerState<WriterOrdersScreen> {
   }
 
   Future<void> _uploadVerificationPhotos(RequestModel request) async {
-    final result = await FilePicker.platform.pickFiles(type: FileType.image, allowMultiple: true);
-    if (result == null || result.files.isEmpty) return;
-
-    if (result.files.length > 4) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Max 4 photos allowed')));
-      return;
-    }
+    final result = await FilePicker.platform.pickFiles(type: FileType.image, allowMultiple: true, withData: kIsWeb);
+    if (result == null || result.files.isEmpty || !mounted) return;
 
     setState(() => _uploadingOrderId = request.id);
-    try {
-      final cloudinary = cloudinaryServiceProvider;
-      List<String> uploadedUrls = [];
-
-      for (var file in result.files) {
-        final url = await cloudinary.uploadFile(file: file, folder: 'verification_proofs/${request.id}');
-        if (url != null) uploadedUrls.add(url);
-      }
-
-      await ref.read(firestoreServiceProvider).updateRequestStatusWithStep(
-        request.id,
-        'review_pending',
-        TimelineStep(
-          status: 'review_pending',
-          title: 'Proof Submitted',
-          description: request.isHalfPayment
-              ? 'Writer uploaded verification photos. Make remaining payment now for final steps.'
-              : 'Writer uploaded verification photos',
-          timestamp: DateTime.now(),
-          notificationsSent: {'admin': false, 'student': false},
-        ),
-        additionalData: {'verificationPhotos': uploadedUrls}
-      );
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Work submitted for review!'), backgroundColor: Colors.green));
-      }
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red));
-    } finally {
-      if (mounted) setState(() => _uploadingOrderId = null);
-    }
+    await runAction(
+      context,
+      () => ref.read(writerControllerProvider).submitProof(request.id, result.files),
+      success: 'Work submitted for review',
+    );
+    if (mounted) setState(() => _uploadingOrderId = null);
   }
 }

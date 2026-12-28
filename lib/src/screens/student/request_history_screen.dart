@@ -7,17 +7,18 @@ import 'package:razorpay_flutter/razorpay_flutter.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:google_fonts/google_fonts.dart'; // Added missing import
 import 'package:flutter/services.dart'; // For Clipboard
-import 'package:url_launcher/url_launcher.dart'; // For calls
 import '../../providers/auth_provider.dart';
 import '../../services/firestore_service.dart';
 import '../../models/request_model.dart';
-import '../../models/user_model.dart'; // Added missing import
+import '../../models/writer_profile_model.dart';
+import '../../models/order_rules.dart';
+import '../../controllers/student_order_controller.dart';
+import '../../widgets/run_action.dart';
+import '../common/order_chat_screen.dart';
 import 'package:lottie/lottie.dart';
-import '../../models/timeline_step.dart';
 import 'previous_orders_screen.dart';
 import 'create_request_screen.dart';
 import '../common/media_viewer_screen.dart';
-import '../../models/payment_model.dart';
 
 class RequestHistoryScreen extends ConsumerStatefulWidget {
   const RequestHistoryScreen({super.key});
@@ -34,7 +35,7 @@ class _RequestHistoryScreenState extends ConsumerState<RequestHistoryScreen> {
   late Razorpay _razorpay;
   
   RequestModel? _pendingRequest;
-  String? _pendingPaymentType;
+  double? _pendingAmount;
 
   @override
   void initState() {
@@ -64,77 +65,37 @@ class _RequestHistoryScreenState extends ConsumerState<RequestHistoryScreen> {
   }
 
   void _handlePaymentSuccess(dynamic response) async {
-    if (_pendingRequest != null && _pendingPaymentType != null) {
-      final firestoreService = ref.read(firestoreServiceProvider);
-      final req = _pendingRequest!;
-      final amountPaid = _pendingPaymentType == 'half'
-          ? (req.budget / 2)
-          : (_pendingPaymentType == 'final' ? (req.budget - req.paidAmount) : req.budget);
+    final request = _pendingRequest;
+    final amount = _pendingAmount;
+    if (request == null || amount == null) return;
+    _pendingRequest = null;
+    _pendingAmount = null;
 
-      // 1. Create Payment Transaction
-      final transaction = PaymentTransaction(
-        transactionId: response.paymentId ?? 'unknown_tid',
-        orderId: response.orderId ?? 'unknown_oid',
-        signature: response.signature,
-        amount: amountPaid,
-        status: 'success',
-        method: 'razorpay',
-        timestamp: DateTime.now(),
-        metadata: {
-          'paymentType': _pendingPaymentType,
-          'userEmail': ref.read(authStateProvider).value?.email,
-        },
-      );
-
-      await firestoreService.addPayment(req.id, transaction);
-
-      // 2. Determine Next Status & Timeline Step
-      String nextStatus = 'in_progress';
-      String stepTitle = 'Payment Received';
-      String stepDesc = 'Thanks for payment! We received ₹${amountPaid.toStringAsFixed(0)}. Payment successful!';
-
-      if (_pendingPaymentType == 'final') {
-        nextStatus = 'delivering';
-        stepTitle = 'Final Payment Received';
-        stepDesc = 'Thanks for payment! We received ₹${amountPaid.toStringAsFixed(0)}. Payment successful! Your order is on the way! ✅';
-      } else if (_pendingPaymentType == 'half') {
-         // Mark as half payment
-         await firestoreService.updateRequest(req.id, {'isHalfPayment': true});
-      }
-
-      // 3. Add Timeline Step
-      final step = TimelineStep(
-        status: nextStatus,
-        title: stepTitle,
-        description: stepDesc,
-        timestamp: DateTime.now(),
-        isCompleted: true,
-        // Set to false to trigger backend notification sending
-        notificationsSent: {'student': false, 'admin': false},
-      );
-
-      await firestoreService.updateRequestStatusWithStep(req.id, nextStatus, step);
-
+    final String paymentId = response.paymentId ?? 'unknown_tid';
+    try {
+      await ref.read(studentOrderControllerProvider).recordPayment(
+            request.id,
+            amount: amount,
+            paymentId: paymentId,
+            razorpayOrderId: response.orderId,
+            signature: response.signature,
+          );
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-               const Text('Payment Successful! Order updated.', style: TextStyle(fontWeight: FontWeight.bold)),
-               Text('Transaction ID: ${response.paymentId}', style: const TextStyle(fontSize: 10)),
-            ],
-          ),
-          backgroundColor: Colors.green,
-        ));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Payment received. ID: $paymentId'), backgroundColor: Colors.green),
+        );
       }
-
-      setState(() {
-        _pendingRequest = null;
-        _pendingPaymentType = null;
-      });
-    } else {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Payment Success: ${response.paymentId}')));
+    } catch (e) {
+      debugPrint('Recording payment failed: $e');
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Payment made, order not updated'),
+          content: SelectableText('Please do not pay again. Send this payment ID to support: $paymentId'),
+          actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))],
+        ),
+      );
     }
   }
 
@@ -167,19 +128,10 @@ class _RequestHistoryScreenState extends ConsumerState<RequestHistoryScreen> {
       }
     }
 
-    setState(() {
-      _pendingRequest = request;
-      _pendingPaymentType = isHalf ? 'half' : (isFinal ? 'final' : 'full');
-    });
-
-    int amountInPaise = 0;
-    if (isFinal) {
-      amountInPaise = ((request.budget - request.paidAmount) * 100).toInt();
-    } else if (isHalf) {
-      amountInPaise = ((request.budget / 2) * 100).toInt();
-    } else {
-      amountInPaise = (request.budget * 100).toInt();
-    }
+    final amount = isHalf ? request.budget / 2 : request.balanceDue;
+    _pendingRequest = request;
+    _pendingAmount = amount;
+    final amountInPaise = (amount * 100).round();
 
     var options = {
       'key': dotenv.env['RAZORPAY_KEY_ID']!,
@@ -222,10 +174,36 @@ class _RequestHistoryScreenState extends ConsumerState<RequestHistoryScreen> {
     }
   }
 
-  Future<void> _verifyWork(RequestModel request) async {
-      await ref.read(firestoreServiceProvider).updateRequest(request.id, {
-        'status': request.isHalfPayment ? 'payment_remaining_pending' : 'delivering',
-      });
+  Future<void> _acceptWork(RequestModel request) => runAction(
+        context,
+        () => ref.read(studentOrderControllerProvider).acceptWork(request.id),
+        success: 'Work accepted',
+      );
+
+  Future<void> _askForCorrection(RequestModel request) async {
+    final controller = TextEditingController();
+    final note = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('What should be corrected?'),
+        content: TextField(
+          controller: controller,
+          maxLines: 4,
+          maxLength: 500,
+          decoration: const InputDecoration(hintText: 'For example: page 4, the second diagram is missing'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Back')),
+          ElevatedButton(onPressed: () => Navigator.pop(context, controller.text), child: const Text('Send')),
+        ],
+      ),
+    );
+    if (note == null || !mounted) return;
+    await runAction(
+      context,
+      () => ref.read(studentOrderControllerProvider).requestCorrection(request.id, note),
+      success: 'Correction sent to the writer',
+    );
   }
 
   Future<void> _cancelOrder(RequestModel request) async {
@@ -305,23 +283,12 @@ class _RequestHistoryScreenState extends ConsumerState<RequestHistoryScreen> {
         if (finalReason.isEmpty) finalReason = 'Other';
       }
 
-      await ref.read(firestoreServiceProvider).updateRequestStatusWithStep(
-        request.id, 
-        'cancelled', 
-        TimelineStep(
-          status: 'cancelled',
-          title: 'Order Cancelled',
-          description: 'Cancelled by you. Reason: $finalReason',
-          timestamp: DateTime.now(),
-          notificationsSent: {'student': true, 'admin': false},
-        ),
-        additionalData: {
-          'cancelledBy': 'user',
-          'cancellationReason': finalReason
-        }
+      if (!mounted) return;
+      await runAction(
+        context,
+        () => ref.read(studentOrderControllerProvider).cancel(request.id, finalReason),
+        success: 'Order cancelled',
       );
-      
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Order Cancelled')));
     }
   }
 
@@ -519,8 +486,6 @@ class _RequestHistoryScreenState extends ConsumerState<RequestHistoryScreen> {
       default: statusColor = Colors.grey;
     }
 
-    // Allow cancellation before payment is made (until step 3 inclusive)
-    bool canCancel = currentStep >= 0 && currentStep <= 3;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 20),
@@ -641,7 +606,7 @@ class _RequestHistoryScreenState extends ConsumerState<RequestHistoryScreen> {
                ),
 
             // CANCEL BUTTON
-            if (canCancel && request.status != 'cancelled')
+            if (request.canStudentCancel)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12.0),
                 child: SizedBox(
@@ -722,7 +687,7 @@ class _RequestHistoryScreenState extends ConsumerState<RequestHistoryScreen> {
 
              const SizedBox(height: 20),
              // Payment Step
-             if (request.status == 'assigned' || request.status == 'payment_pending')
+             if (request.needsFirstPayment)
               SizedBox(
                 width: double.infinity,
                 height: 50,
@@ -741,8 +706,8 @@ class _RequestHistoryScreenState extends ConsumerState<RequestHistoryScreen> {
 
              // Assigned - Real Profile
               if (request.status == 'assigned' && request.assignedWriterId != null)
-               FutureBuilder<AppUser?>(
-                 future: ref.read(firestoreServiceProvider).getUser(request.assignedWriterId!),
+               FutureBuilder<WriterProfile?>(
+                 future: ref.read(firestoreServiceProvider).getWriterProfile(request.assignedWriterId!),
                  builder: (context, writerSnapshot) {
                    final writer = writerSnapshot.data;
                    if (writer == null) return const SizedBox();
@@ -754,7 +719,7 @@ class _RequestHistoryScreenState extends ConsumerState<RequestHistoryScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Writer Assigned! Check Writing samples:',
+                          Text('Writer ${writer.code}${writer.handwritingGrade == null ? '' : ' · Handwriting grade ${writer.handwritingGrade}'}',
                             style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 13, color: const Color(0xFFFFAF00))),
                           const SizedBox(height: 12),
                           if (writer.sampleWorkUrls.isEmpty)
@@ -774,7 +739,7 @@ class _RequestHistoryScreenState extends ConsumerState<RequestHistoryScreen> {
                                         MaterialPageRoute(
                                           builder: (context) => MediaViewerScreen(
                                             urls: writer.sampleWorkUrls,
-                                            title: '${writer.displayName}\'s Samples',
+                                            title: 'Samples from ${writer.code}',
                                             initialIndex: index,
                                           ),
                                         ),
@@ -813,7 +778,7 @@ class _RequestHistoryScreenState extends ConsumerState<RequestHistoryScreen> {
                      width: double.infinity,
                      height: 50,
                      child: ElevatedButton.icon(
-                       onPressed: () => _verifyWork(request),
+                       onPressed: () => _acceptWork(request),
                        icon: const Icon(Icons.check_circle),
                        label: const Text('Verify & Accept', style: TextStyle(fontWeight: FontWeight.bold)),
                        style: ElevatedButton.styleFrom(
@@ -823,11 +788,19 @@ class _RequestHistoryScreenState extends ConsumerState<RequestHistoryScreen> {
                        ),
                      ),
                    ),
+                   if (request.canRequestCorrection)
+                     SizedBox(
+                       width: double.infinity,
+                       child: TextButton(
+                         onPressed: () => _askForCorrection(request),
+                         child: const Text('Ask for a correction', style: TextStyle(color: Color(0xFFFFAF00))),
+                       ),
+                     ),
                  ],
                ),
 
               // Final Payment
-              if (request.status == 'payment_remaining_pending')
+              if (request.balanceDue > 0 && ['payment_remaining_pending', 'delivering'].contains(request.status))
                 SizedBox(
                   width: double.infinity,
                   height: 50,
@@ -838,10 +811,13 @@ class _RequestHistoryScreenState extends ConsumerState<RequestHistoryScreen> {
                       foregroundColor: Colors.white,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
-                    child: Text('Pay Remaining ₹${(request.budget - request.paidAmount).toStringAsFixed(0)}',
+                    child: Text('Pay Remaining ₹${request.balanceDue.toStringAsFixed(0)}',
                       style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                   ),
                 ),
+
+              const SizedBox(height: 12),
+              OrderChatButton(request: request, role: 'student'),
           ],
         ),
       ),

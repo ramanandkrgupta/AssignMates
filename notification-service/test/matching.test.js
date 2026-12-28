@@ -78,3 +78,15 @@ test('only offers that show a choice are used for learning', () => {
         o('taken', null, 1), o('taken', 'accept', 4), o('expired', null, 3), o('declined', 'decline', 2), o('open', null, 5),
     ]).map((e) => e.accepted), [0, 0, 1]);
 });
+
+test('spelling does not hide a writer, and skills and speed are respected', () => {
+    assert.deepEqual(rank([
+        candidate('same', { collegeId: 'I.I.T. Indore', city: ' INDORE city' }),
+        candidate('key', { collegeKey: 'indore_iitindore', collegeId: 'renamed' }),
+        candidate('drawing', { pageTypes: ['EdSheet'] }), // The order has no page type: not left out.
+        candidate('slow', { pagesPerDay: 3 }), // 9 pages in 3 days, and 10 are needed.
+        candidate('fast', { pagesPerDay: 4 }),
+    ]).sort(), ['drawing', 'fast', 'key', 'same']);
+    const a4 = { ...order, pageType: 'A4' };
+    assert.deepEqual(rankCandidates(a4, student, [candidate('drawing', { pageTypes: ['EdSheet'] })], now, null), []);
+});

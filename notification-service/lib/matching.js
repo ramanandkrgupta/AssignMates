@@ -1,7 +1,7 @@
 // Offers an order to the best writers, round by round. The first one to accept
 // gets it. All progress is in Firestore, so a restart continues the search.
 const { FieldValue } = require('firebase-admin/firestore');
-const { MAX_ACTIVE_ORDERS, CLOSED, writerFeatures, scoreOf, isEligible } = require('./scoring');
+const { MAX_ACTIVE_ORDERS, CLOSED, writerFeatures, scoreOf, isEligible, canDo } = require('./scoring');
 const { modelInputs, predict } = require('./match_model');
 
 const MINUTE = 60 * 1000;
@@ -31,7 +31,7 @@ function rankCandidates(order, student, candidates, now, model) {
             payout: order.writerPayout, pageCount: order.pageCount, deadline: order.deadline, createdAt: now,
         });
         const acceptance = model ? predict(model, inputs) : features.acceptance;
-        return { id, inputs, eligible: isEligible(writer, student, features), score: scoreOf({ ...features, acceptance }) };
+        return { id, inputs, eligible: isEligible(writer, student, features) && canDo(writer, order, now), score: scoreOf({ ...features, acceptance }) };
     }).filter((c) => c.eligible).sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
 }
 

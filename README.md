@@ -15,6 +15,7 @@ One Flutter app serves three roles: **student**, **writer** and **admin**. The a
 | [docs/architecture.md](docs/architecture.md) | How the system fits together, where code lives, the Firestore data model |
 | [docs/order-lifecycle.md](docs/order-lifecycle.md) | Every order status, who changes it, who gets notified |
 | [docs/matching.md](docs/matching.md) | How an order is offered to writers, the score, the learning model |
+| [docs/onboarding.md](docs/onboarding.md) | Sign-up, writer applications and verification, the college list |
 | [docs/privacy-and-chat.md](docs/privacy-and-chat.md) | Who can see what, the order chat, handwriting review, special situations |
 | [docs/app-review.md](docs/app-review.md) | Known bugs and UI problems, in priority order |
 | [docs/automation-plan.md](docs/automation-plan.md) | The plan for moving from WhatsApp operations to an automated system |
@@ -75,7 +76,7 @@ Writer matching, chat, profiles and database rules, on a local Firestore emulato
 cd notification-service && npm run test:emulator
 ```
 
-State measured in December 2026: `flutter analyze` reports 104 issues (2 errors, both in the unused script `simulate_request.dart`). `widget_test.dart` is the Flutter template and fails. `simulation_test.dart` needs a live Firebase connection and would create a real order, so do not run it.
+State measured in December 2026: `flutter analyze` reports 92 issues (2 errors, both in the unused script `simulate_request.dart`). `widget_test.dart` is the Flutter template and fails. `simulation_test.dart` needs a live Firebase connection and would create a real order, so do not run it.
 
 ## Release
 
@@ -85,7 +86,11 @@ When a release changes writer matching, chat, writer profiles or database rules,
 2. **Firestore rules.** First save a copy of the current rules from the Firebase console. The new chat does not work without them. Students and admins on the old app can carry on; writers on the old app cannot use Start Work, which is no longer needed.
 3. **The app.** Install it as an admin first and approve writer samples in the Writers tab. Until then students see none.
 
-Try all three on a test Firebase project before the live one.
+4. **Once after this release:** Writers > Colleges > menu > *Add colleges from existing users*.
+
+Writer applications read a device ID through native code, so this release needs a full Play Store build, not a Shorebird patch. In Play Console, update **Data safety**: device ID, name, phone number, photos and payment details (UPI ID) are collected.
+
+Try everything on a test Firebase project before the live one.
 
 ```bash
 npx firebase-tools@14 deploy --only firestore:rules --project YOUR_PROJECT_ID

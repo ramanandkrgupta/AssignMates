@@ -38,7 +38,9 @@ There is no application server. The app writes to Firestore directly, within the
 | No college saved | `ProfileSetupScreen` |
 | Otherwise | `HomeScreen` (student) |
 
-Every new account is a student. An admin makes someone a writer or admin from the Users tab.
+`SplashScreen` stays at the bottom of the app and is the only place that chooses a home.
+
+Every new account is a student. Writers come from approved applications; see [onboarding.md](onboarding.md). An admin makes someone an admin from the Users tab.
 
 ## Folders
 
@@ -49,8 +51,8 @@ lib/src/
   screens/       View: auth, home, student, writer, admin, common
   widgets/       View: shared widgets
   services/      Data access: auth, Firestore, Cloudinary, notifications
-  providers/     Riverpod: auth, unread count, student order stats
-  utils/         contact filter, attachments, errors, Razorpay web / mobile switch
+  providers/     Riverpod: auth, unread count, order stats, open tab, applications and colleges
+  utils/         contact filter, place names, phone numbers, attachments, errors, Razorpay web / mobile switch
 notification-service/   Node process: push, chat checks, writer profiles (in use)
 functions/              older Cloud Function for push (no package.json)
 ```
@@ -76,7 +78,7 @@ flowchart LR
 
 To add an order action: add the rule to `models/order_rules.dart` and `firestore.rules`, add a method to a controller, test it with `test/support/fakes.dart`, then call it from the screen.
 
-Sign-in, profile, pricing, support and user-role screens are older and still call services directly. Move each to a controller when you next change it.
+Sign-in, pricing and support screens are older and still call services directly. Move each to a controller when you next change it.
 
 ## Data model
 
@@ -86,15 +88,18 @@ Sign-in, profile, pricing, support and user-role screens are older and still cal
 |---|---|
 | `role` | `student`, `writer` or `admin` |
 | `displayName`, `email`, `photoURL` | From Google |
-| `collegeId` | Free text typed by the user, not an ID |
-| `city` | Free text, or detected from GPS |
-| `location` | Address as text. Latitude and longitude are saved only if no address was found |
+| `collegeId` | The college **name**, despite the field's name |
+| `collegeKey` | ID in `colleges`. Missing on accounts from before the college list |
+| `city` | From a short list, or typed |
+| `location` | Address as text |
 | `phoneNumber` | Not verified |
-| `fcmToken` | One device per user |
+| `fcmToken` | One device per user. Removed on sign-out |
 | `isAvailable` | Writer's on/off switch |
 | `sampleWorkUrls` | Up to 4 writer samples |
 | `approvedSampleUrls`, `handwriting` | Admin's review of a writer. Only admins can write these |
-| `isWriterApproved`, `rating` | Stored, never used |
+| `isWriterApproved` | Verified through an application. Only admins can write it |
+| `pageTypes`, `pagesPerDay` | What the writer can do, copied from the application |
+| `rating` | Stored, never used |
 
 ### `requests/{id}`
 
@@ -105,6 +110,7 @@ Sign-in, profile, pricing, support and user-role screens are older and still cal
 | `pageType`, `pageCount`, `deadline` | `A4` or `EdSheet` |
 | `budget` | Final price. 0 until an admin assigns a writer |
 | `finalAmount` | Copy of `budget` |
+| `quotedPrice`, `quotedPages` | The estimate the student saw when ordering |
 | `status` | See [order-lifecycle.md](order-lifecycle.md) |
 | `timeline[]` | Status, title, description, time, which roles were notified, and optional wording per role (`roleMessages`) |
 | `payments[]`, `paidAmount`, `isHalfPayment` | Payment record. Never put personal details here |
@@ -128,6 +134,8 @@ Sign-in, profile, pricing, support and user-role screens are older and still cal
 | `offers` | An order offered to one writer. Created and closed by the Node service; the writer sets only `response` |
 | `match_models/current` | The learning model and whether it is in use |
 | `contact_flags`, `chat_safety` | Blocked attempts, and a strike count per user. Admins only |
+| `writer_applications/{uid}` | Personal details and verification of people who want to write. Only they and admins can read it |
+| `colleges` | The shared college list: `new`, `verified` or `merged` |
 | `writer_profiles` | What students may know about a writer. Written only by the Node service |
 | `notifications` | One document per notification. `targetUserId` is a user ID, or `admin` for all admins. `status` goes from `pending` to `sent` |
 | `pricing` | One document per city plus `default`: A4 page price, Ed Sheet price, urgency surcharges |
@@ -139,7 +147,7 @@ Sign-in, profile, pricing, support and user-role screens are older and still cal
 
 - **A4:** (page price + urgency surcharge) × pages. The surcharge applies at 3, 2 and 1 days left.
 - **Ed Sheet:** sheet price × sheets, no surcharge.
-- The city must match exactly, including capital letters. Otherwise the `default` price is used.
+- The city matches in any spelling. A city without its own price uses `default`.
 
 The calculation is `PricingModel.estimate`.
 
@@ -149,5 +157,6 @@ The calculation is `PricingModel.estimate`.
 2. `notification-service` watches `requests`, creates a `notifications` document and sets the flag to `true`.
 3. The same service watches `notifications`, sends the push and marks the document `sent`.
 4. While the app is open, `NotificationHandler` also shows a banner from the `notifications` stream.
+5. Every tap goes through `openNotification`, which opens the chat, the order, the offers or the application. A push for someone who used the phone before is ignored.
 
 If the Node process is not running, no push is sent. The setup guide suggests Render's free plan, which [stops a service after 15 minutes without inbound traffic](https://render.com/docs/free). Firestore listeners do not count as inbound traffic, so pushes can be delayed until something wakes it.

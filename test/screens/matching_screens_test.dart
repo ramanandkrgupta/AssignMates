@@ -81,6 +81,6 @@ void main() {
     final db = FakeFirestoreService()..serviceAliveAt = DateTime.now();
     await show(tester, db, NeedsActionList(orders: const [], onOpen: (_) {}));
     expect(find.text('Notification service is not running'), findsNothing);
-    expect(find.textContaining('Nothing to do'), findsOneWidget);
+    expect(find.textContaining('No orders need you'), findsOneWidget);
   });
 }

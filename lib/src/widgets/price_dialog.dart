@@ -69,7 +69,12 @@ class _PriceDialogState extends State<PriceDialog> {
             decoration: InputDecoration(
               labelText: 'Student pays, including delivery',
               prefixText: '₹ ',
-              helperText: widget.request.canEditPrice ? null : 'Fixed: the student has already paid',
+              helperText: !widget.request.canEditPrice
+                  ? 'Fixed: the student has already paid'
+                  : widget.request.quotedTotal > 0
+                      ? 'The student was shown ₹${widget.request.quotedTotal.toStringAsFixed(0)} before delivery'
+                      : null,
+              helperMaxLines: 2,
             ),
           ),
           TextField(

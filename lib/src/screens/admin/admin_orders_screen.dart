@@ -23,17 +23,22 @@ import 'admin_previous_orders_screen.dart';
 import '../common/notification_screen.dart';
 
 class AdminOrdersScreen extends ConsumerStatefulWidget {
-  const AdminOrdersScreen({super.key});
+  /// Shows only this order when set.
+  final String? orderId;
+
+  const AdminOrdersScreen({super.key, this.orderId});
 
   @override
   ConsumerState<AdminOrdersScreen> createState() => _AdminOrdersScreenState();
 }
 
 class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen> {
-  // Removed explicit TabController
+  late final _orderStream =
+      widget.orderId == null ? null : ref.read(firestoreServiceProvider).getRequestStream(widget.orderId!);
 
   @override
   Widget build(BuildContext context) {
+    if (widget.orderId case final orderId?) return _buildOrderPage(orderId);
     final firestoreService = ref.watch(firestoreServiceProvider);
 
     return DefaultTabController(
@@ -840,27 +845,30 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen> {
     }
   }
 
-  /// Shows one order on its own, from the To do list.
-  void _openOrder(RequestModel order) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => Scaffold(
-          backgroundColor: Colors.black,
-          appBar: AppBar(
-            title: Text('Order #${order.id.substring(0, 8)}', style: GoogleFonts.outfit(color: Colors.white)),
-            backgroundColor: Colors.black,
-            iconTheme: const IconThemeData(color: Colors.white),
-          ),
-          body: StreamBuilder<RequestModel?>(
-            stream: ref.read(firestoreServiceProvider).getRequestStream(order.id),
-            initialData: order,
-            builder: (context, snapshot) => ListView(
-              padding: const EdgeInsets.all(16),
-              children: [_buildRequestCard(context, snapshot.data ?? order)],
-            ),
-          ),
-        ),
+  void _openOrder(RequestModel order) => Navigator.push(
+      context, MaterialPageRoute(builder: (_) => AdminOrdersScreen(orderId: order.id)));
+
+  Widget _buildOrderPage(String orderId) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        title: Text('Order #${orderId.length > 8 ? orderId.substring(0, 8) : orderId}',
+            style: GoogleFonts.outfit(color: Colors.white)),
+        backgroundColor: Colors.black,
+        iconTheme: const IconThemeData(color: Colors.white),
+      ),
+      body: StreamBuilder<RequestModel?>(
+        stream: _orderStream,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator(color: Color(0xFFFFAF00)));
+          }
+          final order = snapshot.data;
+          if (order == null) {
+            return const Center(child: Text('Order not found.', style: TextStyle(color: Colors.white)));
+          }
+          return ListView(padding: const EdgeInsets.all(16), children: [_buildRequestCard(context, order)]);
+        },
       ),
     );
   }

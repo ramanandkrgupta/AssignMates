@@ -10,6 +10,7 @@ Students and writers never see each other's name, photo, phone, email or address
 | Student's college and city | Own | Yes, as the delivery area | Yes |
 | Writer's name, phone, college | No | Own | Yes |
 | Writer code, handwriting grade, approved samples | Yes | Own samples | Yes |
+| Writer's application: UPI ID, course, device, code photo | No | Own | Yes |
 | Price the student pays | Yes | Not shown | Yes |
 | Writer's pay | Not shown | Yes | Yes |
 | Chat messages | Own order | Own order | All |
@@ -44,7 +45,7 @@ Phone numbers (with spaces, dots, words, Hindi digits, or split over several mes
 
 The rules exist twice: `lib/src/utils/contact_filter.dart` gives a quick answer, and `notification-service/lib/contact_filter.js` decides. Both are tested with `test/fixtures/contact_cases.json`. To change a rule, add an example there first, then change both files.
 
-A filter cannot catch everything. Text inside photos, PDFs, video and voice notes is not read, so an admin checks files before verifying an order, and checks samples before approving them.
+A filter cannot catch everything. Text inside photos, PDFs, video and voice notes is not read, so an admin checks files before verifying an order, and checks samples before approving them. College names are checked too, because writers see them.
 
 ## Handwriting review
 

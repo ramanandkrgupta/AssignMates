@@ -1,5 +1,6 @@
 const admin = require('firebase-admin');
 const express = require('express');
+const { checkApplication, needsCheck } = require('./lib/applications');
 const { processOutboxMessage } = require('./lib/chat');
 const { advanceSearch, processResponse } = require('./lib/matching');
 const { trainFromOffers } = require('./lib/match_model');
@@ -95,6 +96,18 @@ db.collection('chat_outbox').where('status', '==', 'pending').onSnapshot((snapsh
     }
 }, (error) => {
     console.error("Firestore Chat Listener Error:", error);
+});
+
+// --- Writer applications: look for duplicate accounts, then tell the admins ---
+db.collection('writer_applications').where('status', '==', 'pending').onSnapshot((snapshot) => {
+    for (const change of snapshot.docChanges()) {
+        if (change.type === 'removed' || !needsCheck(change.doc.data())) continue;
+        checkApplication(db, change.doc.id)
+            .then((result) => console.log(`[Application] ${change.doc.id}: ${result}`))
+            .catch((error) => console.error(`[Application] ${change.doc.id}:`, error));
+    }
+}, (error) => {
+    console.error("Firestore Applications Listener Error:", error);
 });
 
 // --- Public writer profiles, without personal details ---

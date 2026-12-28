@@ -25,6 +25,8 @@ While offers are out, the order stays `verified` and `matching.state` is `search
 
 An admin can replace the writer until proof is submitted. The price is fixed after the first payment.
 
+The estimate the student sees is saved on the order (`quotedPrice`). It becomes the suggested price and does not rise when we are slow. It changes only if an admin corrects the page count. The admin can still type another price, and sees the student's estimate next to it.
+
 `payment_pending` is handled throughout the code, but nothing sets it. An `assigned` order is the one waiting for payment.
 
 ## Who does what

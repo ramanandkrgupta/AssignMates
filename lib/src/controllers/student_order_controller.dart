@@ -18,6 +18,9 @@ class OrderDraft {
   final DateTime deadline;
   final String pageType;
   final int pageCount;
+
+  /// The estimate the student saw. It is saved, so the price cannot creep up.
+  final double quotedPrice;
   final List<PlatformFile> pdfs;
   final List<PlatformFile> images;
   final List<PlatformFile> videos;
@@ -28,6 +31,7 @@ class OrderDraft {
     required this.deadline,
     required this.pageType,
     required this.pageCount,
+    this.quotedPrice = 0,
     this.pdfs = const [],
     this.images = const [],
     this.videos = const [],
@@ -50,7 +54,10 @@ class StudentOrderController extends OrderActions {
     if (draft.instructions.isEmpty) {
       throw const AppException('Please provide instructions for your order.');
     }
-    _rejectContactInfo(draft.instructions); // The writer reads the instructions.
+    final area = [student?.collegeId, student?.city].nonNulls.join(', ');
+    // The writer reads both.
+    _rejectContactInfo(draft.instructions);
+    _rejectContactInfo(area);
 
     final voiceNotes = [
       for (final path in draft.voiceNotePaths)
@@ -75,8 +82,10 @@ class StudentOrderController extends OrderActions {
       voiceNoteUrl: voiceNotes.firstOrNull,
       pageType: draft.pageType,
       pageCount: draft.pageCount,
+      quotedPrice: draft.quotedPrice,
+      quotedPages: draft.pageCount,
       createdAt: DateTime.now(),
-      deliveryArea: [student?.collegeId, student?.city].nonNulls.join(', '),
+      deliveryArea: area,
     );
     await db.createRequest(order.copyWithTimeline([
       buildStep(

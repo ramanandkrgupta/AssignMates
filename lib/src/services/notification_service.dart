@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -26,18 +27,51 @@ class NotificationService {
 
   NotificationService(this._ref);
 
-  Future<void> init() async {
-    // 1. Init Local Notifications for Foreground
+  bool _isReady = false;
+
+  /// Signing out can bring a new token, which must not go to the old user.
+  bool _isDropped = false;
+
+  /// Runs when the user taps a notification from this app. It gets the data
+  /// that the server sent: `type`, `requestId` and `targetUserId`.
+  Future<void> init({required void Function(Map<String, dynamic> data) onOpen}) async {
+    if (_isReady) return; // A second listener would show every alert twice.
+    _isReady = true;
+
     const androidInit = AndroidInitializationSettings('@drawable/am_notif_icon');
     const iosInit = DarwinInitializationSettings();
     await _localNotifications.initialize(
       const InitializationSettings(android: androidInit, iOS: iosInit),
+      onDidReceiveNotificationResponse: (response) {
+        final payload = response.payload;
+        if (payload != null) onOpen(Map<String, dynamic>.from(jsonDecode(payload)));
+      },
     );
+    FirebaseMessaging.onMessage.listen(_showLocalNotification);
+    FirebaseMessaging.onMessageOpenedApp.listen((message) => onOpen(message.data));
+    _fcm.onTokenRefresh.listen((_) => _checkAndSyncToken());
 
-    // 2. Listen for Foreground Messages
-    FirebaseMessaging.onMessage.listen((RemoteMessage message) {
-      _showLocalNotification(message);
-    });
+    // The app was closed and a notification opened it.
+    final first = await _fcm.getInitialMessage();
+    if (first != null) onOpen(first.data);
+  }
+
+  /// Stops alerts for the previous user of this phone. Works as far as the
+  /// connection allows, and never blocks signing in or out.
+  Future<void> dropToken({String? uid}) async {
+    _isDropped = true;
+    try {
+      if (uid != null) {
+        await _ref.read(firestoreServiceProvider).updateFcmToken(uid, null).timeout(const Duration(seconds: 4));
+      }
+    } catch (e) {
+      debugPrint('Clearing the saved push token failed: $e');
+    }
+    try {
+      await _fcm.deleteToken().timeout(const Duration(seconds: 4));
+    } catch (e) {
+      debugPrint('Deleting the push token failed: $e');
+    }
   }
 
   /// Called on first app launch during onboarding
@@ -60,10 +94,12 @@ class NotificationService {
   }
 
   Future<void> updateToken(String uid) async {
+    _isDropped = false;
     await _checkAndSyncToken(uid: uid);
   }
 
   Future<void> _checkAndSyncToken({String? uid}) async {
+    if (_isDropped) return;
     try {
       String? token = await _fcm.getToken();
       
@@ -88,10 +124,11 @@ class NotificationService {
   Future<void> _showLocalNotification(RemoteMessage message) async {
     final notification = message.notification;
     if (notification == null) return;
-    await showLocalNotification(title: notification.title ?? '', body: notification.body ?? '');
+    await showLocalNotification(
+        title: notification.title ?? '', body: notification.body ?? '', payload: jsonEncode(message.data));
   }
 
-  Future<void> showLocalNotification({required String title, required String body}) async {
+  Future<void> showLocalNotification({required String title, required String body, String? payload}) async {
     final androidDetails = AndroidNotificationDetails(
       'order_updates_channel',
       'Order Updates',
@@ -125,6 +162,7 @@ class NotificationService {
       title,
       body,
       NotificationDetails(android: androidDetails, iOS: iosDetails),
+      payload: payload,
     );
   }
 

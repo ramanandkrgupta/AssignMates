@@ -160,3 +160,48 @@ test('students and writers cannot start or change a writer search', async () => 
     }
     await assertSucceeds(updateDoc(doc(as('adm'), 'requests/o1'), { matching: { state: 'searching' }, writerPayout: 90 }));
 });
+
+const application = {
+    uid: 'app', fullName: 'Test Applicant', phone: '9876543210', collegeName: 'SGSITS', collegeKey: 'indore_sgsits',
+    city: 'Indore', course: 'B.Tech', pageTypes: ['A4'], pagesPerDay: 10, upiId: 'a@okaxis', sampleUrls: ['a', 'b'],
+    codePhotoUrl: 'c', device: { id: 'd1' }, status: 'pending', submittedAt: 1,
+};
+
+test('writer applications: only the applicant and admins, and nobody approves themselves', async () => {
+    const mine = doc(as('app'), 'writer_applications/app');
+    await assertSucceeds(getDoc(mine));
+    await assertFails(setDoc(mine, { ...application, status: 'approved' }));
+    await assertFails(setDoc(mine, { ...application, flags: [], checkedAt: 1 }));
+    await assertFails(setDoc(mine, { ...application, phone: '123' }));
+    await assertFails(setDoc(doc(as('app'), 'writer_applications/stu'), { ...application, uid: 'stu' }));
+    await assertSucceeds(setDoc(mine, application));
+    await assertFails(getDoc(doc(as('stu'), 'writer_applications/app')));
+    await assertFails(getDocs(collection(as('app'), 'writer_applications')));
+    await assertSucceeds(getDocs(query(collection(as('adm'), 'writer_applications'), orderBy('submittedAt', 'desc'))));
+    await assertFails(setDoc(mine, { ...application, phone: '9876543211' }, { merge: true })); // Old check would stay.
+    await assertSucceeds(setDoc(mine, { ...application, phone: '9876543211', submittedAt: 2 }, { merge: true }));
+
+    const review = doc(as('adm'), 'writer_applications/app');
+    await assertSucceeds(updateDoc(review, { status: 'changes_needed', note: 'x', reviewedBy: 'adm' }));
+    await assertSucceeds(setDoc(mine, { ...application, submittedAt: 3 }, { merge: true }));
+    for (const status of ['approved', 'rejected', 'suspended']) {
+        await assertSucceeds(updateDoc(review, { status }));
+        await assertFails(setDoc(mine, { ...application, submittedAt: 4 }, { merge: true }));
+    }
+    await assertFails(updateDoc(doc(as('stu'), 'users/stu'), { isWriterApproved: true }));
+    await assertFails(updateDoc(doc(as('wri'), 'users/wri'), { pagesPerDay: 99 }));
+    await assertSucceeds(updateDoc(doc(as('stu'), 'users/stu'), { collegeKey: 'indore_sgsits', fcmToken: null }));
+});
+
+test('colleges: anyone adds, only admins publish', async () => {
+    const add = (who, data) => setDoc(doc(as(who), 'colleges/indore_x'), { name: 'College X', city: 'Indore', status: 'new', addedBy: who, createdAt: 1, ...data });
+    await assertFails(add('stu', { status: 'verified' }));
+    await assertFails(add('stu', { addedBy: 'wri' }));
+    await assertSucceeds(add('stu', {}));
+    await assertFails(add('wri', { name: 'Vandalised' }));
+    await assertSucceeds(getDoc(doc(as('wri'), 'colleges/indore_x')));
+    await assertFails(getDocs(collection(as('stu'), 'colleges')));
+    await assertSucceeds(getDocs(collection(as('adm'), 'colleges')));
+    await assertSucceeds(updateDoc(doc(as('adm'), 'colleges/indore_x'), { status: 'verified' }));
+    await assertSucceeds(getDocs(query(collection(as('stu'), 'colleges'), where('status', '==', 'verified'))));
+});

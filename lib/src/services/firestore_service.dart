@@ -9,8 +9,11 @@ import '../models/payment_model.dart';
 import '../models/timeline_step.dart';
 import '../models/chat_message_model.dart';
 import '../models/handwriting_model.dart';
+import '../models/college_model.dart';
+import '../models/writer_application_model.dart';
 import '../models/writer_offer_model.dart';
 import '../models/writer_profile_model.dart';
+import '../utils/place.dart';
 
 // ... (existing constants)
 
@@ -193,11 +196,12 @@ class FirestoreService {
     await _db.collection('notifications').doc(notificationId).update({'isRead': true});
   }
 
-  Future<void> markAllNotificationsAsRead(String userId) async {
+  Future<void> markAllNotificationsAsRead(String userId, {bool includeAdmin = false}) async {
     final snapshot = await _db
         .collection('notifications')
-        .where('targetUserId', isEqualTo: userId)
+        .where('targetUserId', whereIn: [userId, if (includeAdmin) 'admin'])
         .where('isRead', isEqualTo: false)
+        .limit(500) // The most that one batch can update
         .get();
 
     if (snapshot.docs.isEmpty) return;
@@ -223,10 +227,12 @@ class FirestoreService {
 
   Future<PricingModel> getPricing(String city) async {
     try {
-      // 1. Try case-insensitive match if possible, but for now exact match on field
-      final snapshot = await _db.collection('pricing').where('city', isEqualTo: city).limit(1).get();
-      if (snapshot.docs.isNotEmpty) {
-        return PricingModel.fromMap(snapshot.docs.first.data());
+      // 1. The city in any spelling. There is one document per city.
+      final snapshot = await _db.collection('pricing').get();
+      final key = placeKey(canonicalCity(city));
+      for (final doc in snapshot.docs) {
+        final pricing = PricingModel.fromMap(doc.data());
+        if (key.isNotEmpty && doc.id != 'default' && placeKey(canonicalCity(pricing.city)) == key) return pricing;
       }
 
       // 2. Fetch default
@@ -312,6 +318,82 @@ class FirestoreService {
         'reviewedAt': DateTime.now().millisecondsSinceEpoch,
       },
     });
+  }
+
+  // --- Colleges ---
+
+  /// Colleges an admin has checked.
+  Stream<List<College>> getCollegesStream() => _colleges(
+      _db.collection('colleges').where('status', isEqualTo: 'verified'));
+
+  /// Every college, for admins.
+  Stream<List<College>> getAllCollegesStream() => _colleges(_db.collection('colleges'));
+
+  Stream<List<College>> _colleges(Query<Map<String, dynamic>> query) => query.snapshots().map((snapshot) =>
+      snapshot.docs.map((doc) => College.fromMap(doc.id, doc.data())).toList()
+        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())));
+
+  Future<College?> getCollege(String id) async {
+    final doc = await _db.collection('colleges').doc(id).get();
+    return doc.exists ? College.fromMap(doc.id, doc.data()!) : null;
+  }
+
+  Future<void> createCollege(College college, {required String addedBy}) async {
+    await _db.collection('colleges').doc(college.id).set({
+      ...college.toMap(),
+      'addedBy': addedBy,
+      'createdAt': DateTime.now().millisecondsSinceEpoch,
+    });
+  }
+
+  Future<void> updateCollege(String id, Map<String, dynamic> data) async {
+    await _db.collection('colleges').doc(id).update(data);
+  }
+
+  /// Gives everyone at college [fromId] the name and ID of [to].
+  Future<void> moveCollegeUsers(String fromId, College to) async {
+    final users = await _db.collection('users').where('collegeKey', isEqualTo: fromId).get();
+    for (var start = 0; start < users.docs.length; start += 400) {
+      final batch = _db.batch();
+      for (final doc in users.docs.skip(start).take(400)) {
+        batch.update(doc.reference, {'collegeId': to.name, 'collegeKey': to.id, 'city': to.city});
+      }
+      await batch.commit();
+    }
+  }
+
+  // --- Writer Applications ---
+
+  DocumentReference<Map<String, dynamic>> _application(String uid) =>
+      _db.collection('writer_applications').doc(uid);
+
+  Future<WriterApplication?> getWriterApplication(String uid) async {
+    final doc = await _application(uid).get();
+    return doc.exists ? WriterApplication.fromMap(doc.data()!) : null;
+  }
+
+  Stream<WriterApplication?> getWriterApplicationStream(String uid) => _application(uid)
+      .snapshots()
+      .map((doc) => doc.exists ? WriterApplication.fromMap(doc.data()!) : null);
+
+  /// All applications, newest first, for admins.
+  Stream<List<WriterApplication>> getWriterApplicationsStream() => _db
+      .collection('writer_applications')
+      .orderBy('submittedAt', descending: true)
+      .snapshots()
+      .map((snapshot) => snapshot.docs.map((doc) => WriterApplication.fromMap(doc.data())).toList());
+
+  Future<void> saveWriterApplication(WriterApplication application) async {
+    await _application(application.uid).set(application.toMap(), SetOptions(merge: true));
+  }
+
+  /// Saves an admin's decision and the change to the account together.
+  Future<void> decideWriterApplication(String uid,
+      {required Map<String, dynamic> application, Map<String, dynamic>? user}) async {
+    final batch = _db.batch();
+    batch.set(_application(uid), application, SetOptions(merge: true));
+    if (user != null) batch.update(_db.collection('users').doc(uid), user);
+    await batch.commit();
   }
 
   // --- Writer Offers ---

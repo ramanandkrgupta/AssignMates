@@ -2,11 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lottie/lottie.dart';
 import '../../providers/auth_provider.dart';
-import '../../services/firestore_service.dart';
-import '../../services/notification_service.dart';
-import '../home/home_screen.dart';
+import '../../services/auth_service.dart' show authServiceProvider;
 import 'loading_screen.dart';
-import 'profile_setup_screen.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -32,42 +29,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
          throw authState.error ?? 'Unknown error';
       }
 
-      // Fake delay to show the nice animation as requested
-      await Future.delayed(const Duration(seconds: 3));
-
-      if (mounted) {
-        final authUser = ref.read(authStateProvider).value;
-        if (authUser != null) {
-          // Sync FCM Token immediately
-          await ref.read(notificationServiceProvider).updateToken(authUser.uid);
-
-          final firestore = ref.read(firestoreServiceProvider);
-          final appUser = await firestore.getUser(authUser.uid);
-
-          if (mounted) {
-             // Explicit navigation based on profile completion
-            if (appUser != null && (appUser.collegeId == null || appUser.collegeId!.isEmpty)) {
-               Navigator.of(context).pushReplacement(
-                MaterialPageRoute(builder: (context) => const ProfileSetupScreen()),
-              );
-            } else {
-               Navigator.of(context).pushReplacement(
-                MaterialPageRoute(builder: (context) => const HomeScreen()),
-              );
-            }
-          }
-        } else {
-           // Auth user is null even after success call - likely cancelled or failed silently
-           setState(() => _isLoading = false);
-        }
-      }
+      // SplashScreen shows the right home as soon as the account is loaded.
+      final signedIn = ref.read(authServiceProvider).currentUser != null;
+      if (mounted && !signedIn) setState(() => _isLoading = false); // Cancelled
     } catch (e) {
       if (mounted) {
         setState(() {
           _isLoading = false;
         });
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Login failed: $e')),
+          const SnackBar(content: Text('Could not sign in. Check your internet and try again.')),
         );
       }
     }

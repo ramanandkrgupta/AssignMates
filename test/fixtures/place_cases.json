@@ -1,0 +1,12 @@
+{
+  "cities": [["indore ", "Indore"], ["INDOR", "Indore"], ["Indore Division", "Indore"], ["इंदौर", "Indore"], ["bhopal.", "Bhopal"], [" New  Delhi ", "New Delhi"], ["", ""]],
+  "keys": [
+    ["SGSITS", "Indore", "indore_sgsits"],
+    ["S.G.S.I.T.S.", " indor", "indore_sgsits"],
+    ["IPS & Academy", "Indore", "indore_ipsandacademy"],
+    ["MANIT", "Bhopal", "bhopal_manit"],
+    ["MANIT", "", "_manit"],
+    ["", "Indore", ""],
+    ["...", "Indore", ""]
+  ]
+}

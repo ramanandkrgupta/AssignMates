@@ -21,6 +21,8 @@ class RequestModel {
   final List<PaymentTransaction> payments;
 
   final double finalAmount;
+  final double quotedPrice; // Estimate the student saw when ordering. 0 on older orders
+  final int quotedPages; // Page count the estimate was for
   final String? assignedWriterId;
   final bool isPageCountVerified;
   final bool isLocationVerified;
@@ -57,6 +59,8 @@ class RequestModel {
     this.timeline = const [],
     this.payments = const [],
     this.finalAmount = 0.0,
+    this.quotedPrice = 0.0,
+    this.quotedPages = 0,
     this.assignedWriterId,
     this.isPageCountVerified = false,
     this.isLocationVerified = false,
@@ -99,6 +103,8 @@ class RequestModel {
       'timeline': timeline.map((x) => x.toMap()).toList(),
       'payments': payments.map((x) => x.toMap()).toList(),
       'finalAmount': finalAmount,
+      'quotedPrice': quotedPrice,
+      'quotedPages': quotedPages,
       'assignedWriterId': assignedWriterId,
       'isPageCountVerified': isPageCountVerified,
       'isLocationVerified': isLocationVerified,
@@ -145,6 +151,8 @@ class RequestModel {
           : [],
 
       finalAmount: (map['finalAmount'] ?? 0).toDouble(),
+      quotedPrice: (map['quotedPrice'] as num? ?? 0).toDouble(),
+      quotedPages: (map['quotedPages'] as num? ?? 0).toInt(),
       assignedWriterId: map['assignedWriterId'],
       isPageCountVerified: map['isPageCountVerified'] ?? false,
       isLocationVerified: map['isLocationVerified'] ?? false,

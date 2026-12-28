@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../controllers/profile_controller.dart';
 import '../../services/firestore_service.dart';
+import '../../widgets/run_action.dart';
 import '../../models/user_model.dart';
 import '../../providers/auth_provider.dart';
 
@@ -68,13 +70,25 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                     ),
                     trailing: PopupMenuButton<String>(
                       onSelected: (String newRole) async {
-                        if (newRole != user.role) {
-                          await firestoreService.updateUserRole(user.uid, newRole);
-                          setState(() {}); // Refresh UI
-                          if (context.mounted) {
-                             ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Updated to $newRole')));
-                          }
-                        }
+                        if (newRole == user.role) return;
+                        final confirmed = await showDialog<bool>(
+                          context: context,
+                          builder: (context) => AlertDialog(
+                            title: Text('Make ${user.displayName ?? 'this user'} a $newRole?'),
+                            content: newRole == 'admin'
+                                ? const Text('Admins can see every order, phone number and payment.')
+                                : null,
+                            actions: [
+                              TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+                              TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Change role')),
+                            ],
+                          ),
+                        );
+                        if (confirmed != true || !context.mounted) return;
+                        final changed = await runAction(
+                            context, () => ref.read(profileControllerProvider).changeRole(user, newRole),
+                            success: 'Updated to $newRole');
+                        if (changed && mounted) setState(() {}); // Refresh the list
                       },
                       itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
                         const PopupMenuItem<String>(value: 'student', child: Text('Student')),

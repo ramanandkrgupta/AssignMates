@@ -3,7 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../models/order_alerts.dart';
 import '../../models/request_model.dart';
+import '../../providers/writer_provider.dart';
 import '../../services/firestore_service.dart';
+import 'colleges_screen.dart';
+import 'writer_applications_screen.dart';
 
 /// Only the orders that need a person. Everything else runs by itself.
 class NeedsActionList extends ConsumerStatefulWidget {
@@ -23,6 +26,9 @@ class _NeedsActionListState extends ConsumerState<NeedsActionList> {
   Widget build(BuildContext context) {
     final now = DateTime.now();
     final alerts = alertsFor(widget.orders, now);
+    final applications = ref.watch(writerApplicationsProvider).value?.where((a) => a.isPending).length ?? 0;
+    final colleges =
+        ref.watch(allCollegesProvider).value?.where((c) => !c.isVerified && c.mergedInto == null).length ?? 0;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -45,10 +51,14 @@ class _NeedsActionListState extends ConsumerState<NeedsActionList> {
             );
           },
         ),
+        if (applications > 0)
+          _link(Icons.how_to_reg, 'Check writer applications', '$applications waiting', const WriterApplicationsScreen()),
+        if (colleges > 0)
+          _link(Icons.school, 'Check new colleges', '$colleges added by students', const CollegesScreen()),
         if (alerts.isEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 120),
-            child: Text('Nothing to do. All orders are moving.',
+            child: Text('No orders need you. All are moving.',
                 textAlign: TextAlign.center, style: GoogleFonts.outfit(color: Colors.white70, fontSize: 16)),
           ),
         for (final alert in alerts)
@@ -71,4 +81,15 @@ class _NeedsActionListState extends ConsumerState<NeedsActionList> {
       ],
     );
   }
+
+  Widget _link(IconData icon, String title, String subtitle, Widget screen) => Card(
+        color: const Color(0xFF1E1E1E),
+        child: ListTile(
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => screen)),
+          leading: Icon(icon, color: const Color(0xFFFFAF00)),
+          title: Text(title, style: GoogleFonts.outfit(color: Colors.white, fontWeight: FontWeight.bold)),
+          subtitle: Text(subtitle, style: GoogleFonts.outfit(color: Colors.white70)),
+          trailing: const Icon(Icons.chevron_right, color: Colors.white54),
+        ),
+      );
 }

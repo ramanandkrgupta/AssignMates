@@ -26,7 +26,9 @@ The offer shows pages, deadline, college and city, pay, and the start of the ins
 
 ## Who is asked
 
-A writer must be switched to Available, have fewer than 3 open orders, and share the student's college or city. If the student's city is not known, all available writers can be asked. College and city are compared as typed, so "SGSITS" and "S.G.S.I.T.S." do not match.
+A writer must be switched to Available, have fewer than 3 open orders, and share the student's college or city. If the student's city is not known, all available writers can be asked. Spelling does not matter: see [Colleges](onboarding.md#colleges).
+
+If the writer's application says so, they only get the page types they do, and only orders they can finish in time at their pages per day.
 
 ## Score
 

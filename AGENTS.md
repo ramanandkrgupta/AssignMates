@@ -26,6 +26,7 @@ Use Flutter 3.35.6.
 - Do not commit `.env`, service-account JSON or signing keys.
 - Do not deploy `functions/` and `notification-service/` together. Both send push for the same documents.
 - Do not show a student and a writer each other's name, photo, phone, email or address, and do not add personal fields to `requests` or `writer_profiles`. See `docs/privacy-and-chat.md`.
+- Do not assign a writer from the app when one accepts an offer. The app only sets `offers.response`; the Node service decides.
 - Do not write to `requests/{id}/messages` from the app. Chat goes through `chat_outbox`.
 - Do not trust `plan.md`. It is the original plan, not the current design.
 
@@ -36,6 +37,8 @@ Use Flutter 3.35.6.
 | What an order allows in each status | `lib/src/models/order_rules.dart` and `firestore.rules` |
 | Order actions, by role | `lib/src/controllers/` |
 | Chat | `lib/src/screens/common/order_chat_screen.dart`, `lib/src/controllers/chat_controller.dart`, `notification-service/lib/chat.js` |
+| Writer matching and offers | `notification-service/lib/matching.js`, `scoring.js`, `match_model.js`; see `docs/matching.md` |
+| Admin's To do list | `lib/src/models/order_alerts.dart` |
 | Contact-detail filter | `lib/src/utils/contact_filter.dart` and `notification-service/lib/contact_filter.js` |
 | Handwriting review | `lib/src/screens/admin/writer_review_screen.dart` |
 | All Firestore reads and writes | `lib/src/services/firestore_service.dart` |

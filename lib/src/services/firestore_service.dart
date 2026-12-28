@@ -9,6 +9,7 @@ import '../models/payment_model.dart';
 import '../models/timeline_step.dart';
 import '../models/chat_message_model.dart';
 import '../models/handwriting_model.dart';
+import '../models/writer_offer_model.dart';
 import '../models/writer_profile_model.dart';
 
 // ... (existing constants)
@@ -47,6 +48,12 @@ class FirestoreService {
     final doc = await _db.collection('requests').doc(requestId).get();
     return doc.exists ? RequestModel.fromMap(doc.data()!) : null;
   }
+
+  Stream<RequestModel?> getRequestStream(String requestId) => _db
+      .collection('requests')
+      .doc(requestId)
+      .snapshots()
+      .map((doc) => doc.exists ? RequestModel.fromMap(doc.data()!) : null);
 
   Future<AppUser?> getUser(String uid) async {
     final doc = await _db.collection('users').doc(uid).get();
@@ -304,6 +311,29 @@ class FirestoreService {
         'reviewedBy': reviewedBy,
         'reviewedAt': DateTime.now().millisecondsSinceEpoch,
       },
+    });
+  }
+
+  // --- Writer Offers ---
+
+  Stream<List<WriterOffer>> getOpenOffersStream(String writerId) {
+    return _db
+        .collection('offers')
+        .where('writerId', isEqualTo: writerId)
+        .where('status', isEqualTo: 'open')
+        .snapshots()
+        .map((snapshot) => snapshot.docs.map((doc) => WriterOffer.fromMap(doc.id, doc.data())).toList());
+  }
+
+  Future<void> answerOffer(String offerId, {required bool accept}) async {
+    await _db.collection('offers').doc(offerId).update({'response': accept ? 'accept' : 'decline'});
+  }
+
+  /// When the notification service was last known to be running.
+  Stream<DateTime?> getServiceAliveStream() {
+    return _db.collection('settings').doc('service_status').snapshots().map((doc) {
+      final aliveAt = doc.data()?['aliveAt'];
+      return aliveAt == null ? null : DateTime.fromMillisecondsSinceEpoch(aliveAt);
     });
   }
 

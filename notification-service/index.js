@@ -1,7 +1,9 @@
 const admin = require('firebase-admin');
 const express = require('express');
 const { processOutboxMessage } = require('./lib/chat');
-const { syncWriterProfiles } = require('./lib/profiles');
+const { advanceSearch, processResponse } = require('./lib/matching');
+const { trainFromOffers } = require('./lib/match_model');
+const { createProfileSync } = require('./lib/profiles');
 const { hasUnsentStep, processTimeline } = require('./lib/timeline');
 
 // Initialize Express (required for Render/Fly health checks and port binding)
@@ -71,7 +73,10 @@ const unsubscribe = db.collection('notifications')
 // --- Request Listener (order timeline -> notifications) ---
 db.collection('requests').onSnapshot((snapshot) => {
     for (const change of snapshot.docChanges()) {
-        if (change.type === 'removed' || !hasUnsentStep(change.doc.data())) continue;
+        if (change.type === 'removed') continue;
+        const { matching } = change.doc.data();
+        if (matching && matching.state === 'searching') searchForWriter(change.doc.id);
+        if (!hasUnsentStep(change.doc.data())) continue;
         processTimeline(db, change.doc.id)
             .catch((error) => console.error(`[Timeline] ${change.doc.id}:`, error));
     }
@@ -93,15 +98,71 @@ db.collection('chat_outbox').where('status', '==', 'pending').onSnapshot((snapsh
 });
 
 // --- Public writer profiles, without personal details ---
-let firstProfileSync = true;
+const syncProfiles = createProfileSync(db);
 db.collection('users').where('role', '==', 'writer').onSnapshot((snapshot) => {
-    const isFirst = firstProfileSync;
-    firstProfileSync = false;
-    syncWriterProfiles(db, snapshot, isFirst)
-        .catch((error) => console.error('[Profiles]', error));
+    syncProfiles(snapshot).catch((error) => console.error('[Profiles]', error));
 }, (error) => {
     console.error("Firestore Writers Listener Error:", error);
 });
+
+// --- Writer matching: offers, answers and time limits ---
+let matchModel = null;
+
+function searchForWriter(requestId) {
+    return advanceSearch(db, requestId, { model: matchModel })
+        .then((result) => { if (result !== 'waiting') console.log(`[Matching] ${requestId}: ${result}`); })
+        .catch((error) => console.error(`[Matching] ${requestId}:`, error));
+}
+
+function handleAnswer(offerId) {
+    return processResponse(db, offerId)
+        .then((result) => console.log(`[Offer] ${offerId}: ${result}`))
+        .catch((error) => console.error(`[Offer] ${offerId}:`, error));
+}
+
+const openOffers = db.collection('offers').where('status', '==', 'open');
+openOffers.onSnapshot((snapshot) => {
+    for (const change of snapshot.docChanges()) {
+        if (change.type !== 'removed' && change.doc.data().response) handleAnswer(change.doc.id);
+    }
+}, (error) => {
+    console.error("Firestore Offers Listener Error:", error);
+});
+
+// Every 30 seconds: finish rounds that ran out of time, and retry any answer
+// that failed. Every 5 minutes: tell the admin screen that this service is alive.
+let checking = false;
+let lastSeenAt = 0;
+setInterval(async () => {
+    if (checking) return;
+    checking = true;
+    try {
+        const answered = (await openOffers.get()).docs.filter((d) => d.data().response);
+        for (const offer of answered) await handleAnswer(offer.id);
+        const searching = await db.collection('requests').where('matching.state', '==', 'searching').get();
+        for (const order of searching.docs) await searchForWriter(order.id);
+        if (Date.now() - lastSeenAt > 5 * 60 * 1000) {
+            lastSeenAt = Date.now();
+            await db.collection('settings').doc('service_status').set({ aliveAt: lastSeenAt });
+        }
+    } catch (error) {
+        console.error('[Check]', error);
+    } finally {
+        checking = false;
+    }
+}, 30 * 1000);
+
+async function refreshModel() {
+    try {
+        const result = await trainFromOffers(db);
+        matchModel = result.active ? result.model : null;
+        console.log(`[Model] ${result.examples} answers, ${result.active ? 'in use' : `not in use: ${result.reason}`}`);
+    } catch (error) {
+        console.error('[Model]', error);
+    }
+}
+refreshModel();
+setInterval(refreshModel, 24 * 60 * 60 * 1000);
 
 // Core Logic (adapted from original Cloud Function)
 async function sendPushNotification(docId, data) {

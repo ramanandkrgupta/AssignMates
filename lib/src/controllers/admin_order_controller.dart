@@ -3,6 +3,7 @@ import '../models/order_rules.dart';
 import '../models/payment_model.dart';
 import '../models/request_model.dart';
 import '../models/user_model.dart';
+import '../models/writer_offer_model.dart';
 import '../services/firestore_service.dart';
 import '../utils/app_exception.dart';
 import 'order_actions.dart';
@@ -51,13 +52,30 @@ class AdminOrderController extends OrderActions {
     return pricing.estimate(pageType: order.pageType, pageCount: order.pageCount, deadline: order.deadline);
   }
 
+  /// Asks the server to offer this order to the best writers. Restarting a
+  /// failed search asks everyone again, for example with higher pay.
+  Future<void> findWriter(String orderId, {required double price, required double payout}) async {
+    _checkPrice(price, payout);
+    final order = await freshOrder(orderId, (o) => o.canFindWriter);
+    await db.updateRequest(order.id, {
+      'budget': price,
+      'finalAmount': price,
+      'writerPayout': payout,
+      'matching': WriterSearch(id: '${DateTime.now().millisecondsSinceEpoch}', state: 'searching').toMap(),
+    });
+  }
+
+  static void _checkPrice(double price, double payout) {
+    if (price < 1) throw const AppException('Enter the price.');
+    if (payout < 1 || payout > price) {
+      throw const AppException('The writer\'s pay must be more than zero and not more than the price.');
+    }
+  }
+
   /// Assigns or replaces the writer, or edits the price and the writer's pay.
   Future<void> assignWriter(String orderId, String writerId,
       {required double price, required double payout}) async {
-    if (price < 1) throw const AppException('Enter the price.');
-    if (payout < 0 || payout > price) {
-      throw const AppException('The writer\'s pay must not be more than the price.');
-    }
+    _checkPrice(price, payout);
     final order = await freshOrder(
         orderId, (o) => o.canAssignWriter && (o.canEditPrice || o.budget == price));
 

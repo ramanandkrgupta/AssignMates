@@ -10,6 +10,7 @@ import '../../services/firestore_service.dart';
 import '../../providers/auth_provider.dart';
 import '../../models/order_rules.dart';
 import '../../controllers/writer_controller.dart';
+import '../../widgets/offer_list.dart';
 import '../../widgets/order_attachments.dart';
 import '../../widgets/run_action.dart';
 import '../common/order_chat_screen.dart';
@@ -51,23 +52,19 @@ class _WriterOrdersScreenState extends ConsumerState<WriterOrdersScreen> {
           }
           final orders = (snapshot.data ?? []).where((r) => r.status != 'completed' && r.status != 'cancelled').toList();
 
-          if (orders.isEmpty) {
-            return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(Icons.assignment_outlined, size: 64, color: Colors.white24),
-                  const SizedBox(height: 16),
-                  Text('No active orders.', style: GoogleFonts.outfit(color: Colors.white38, fontSize: 18)),
-                ],
-              ),
-            );
-          }
-
-          return ListView.builder(
+          return ListView(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 100), // Added bottom padding for navigation
-            itemCount: orders.length,
-            itemBuilder: (context, index) => _buildOrderCard(orders[index]),
+            children: [
+              OfferList(writerId: user.uid),
+              if (orders.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 80),
+                  child: Text('No active orders.',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.outfit(color: Colors.white54, fontSize: 18)),
+                ),
+              for (final order in orders) _buildOrderCard(order),
+            ],
           );
         },
       ),

@@ -11,7 +11,11 @@ import '../../providers/notification_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../models/order_rules.dart';
 import '../../controllers/admin_order_controller.dart';
+import '../../widgets/price_dialog.dart';
+import '../../widgets/refund_status.dart';
 import '../../widgets/run_action.dart';
+import '../../widgets/writer_search_status.dart';
+import 'needs_action_list.dart';
 import '../../widgets/order_attachments.dart';
 import '../common/order_chat_screen.dart';
 import '../../widgets/animated_notification_icon.dart';
@@ -33,7 +37,7 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen> {
     final firestoreService = ref.watch(firestoreServiceProvider);
 
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Scaffold(
         backgroundColor: Colors.black,
         appBar: AppBar(
@@ -74,7 +78,8 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen> {
             unselectedLabelColor: Colors.white70,
             labelStyle: GoogleFonts.outfit(fontWeight: FontWeight.bold),
             tabs: const [
-              Tab(text: 'Ongoing'),
+              Tab(text: 'To do'),
+              Tab(text: 'Unpaid'),
               Tab(text: 'Paid'),
               Tab(text: 'Final'),
             ],
@@ -96,7 +101,9 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen> {
 
             return TabBarView(
               children: [
-                // 1. Ongoing: No payment yet
+                NeedsActionList(orders: requests, onOpen: _openOrder),
+
+                // 1. Unpaid: No payment yet
                 _buildOrderList(activeRequests.where((r) => r.paidAmount == 0).toList(), 0),
 
                 // 2. Paid: Paid something, but writer hasn't uploaded proof
@@ -411,6 +418,11 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen> {
                       _buildVerificationBar(request),
                       const SizedBox(height: 12),
                     ],
+                    if (request.isSearchingWriter || request.canFindWriter) ...[
+                      WriterSearchStatus(request: request, onFind: () => _findWriter(request)),
+                      const SizedBox(height: 12),
+                    ],
+                    RefundStatus(request: request),
                     if (request.canRecordPayment)
                       SizedBox(
                         width: double.infinity,
@@ -605,11 +617,12 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen> {
           const SizedBox(width: 15),
           ElevatedButton(
             onPressed: () async {
-              await runAction(
+              final verified = await runAction(
                 context,
                 () => ref.read(adminOrderControllerProvider).verify(request.id, int.tryParse(pageController.text.trim())),
                 success: 'Order verified',
               );
+              if (verified && mounted) await _findWriter(request);
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFFFFAF00),
@@ -799,6 +812,56 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen> {
           },
         );
       },
+    );
+  }
+
+  Future<void> _findWriter(RequestModel request) async {
+    final controller = ref.read(adminOrderControllerProvider);
+    var order = request;
+    var price = 0.0;
+    final loaded = await runAction(context, () async {
+      final db = ref.read(firestoreServiceProvider);
+      // The page count may have just been corrected.
+      order = await db.getRequest(request.id) ?? request;
+      price = await controller.suggestedPrice(order, await db.getUser(order.studentId));
+    });
+    if (!loaded || !mounted) return;
+    final started = await showDialog<bool>(
+      context: context,
+      builder: (_) => PriceDialog(
+        request: order,
+        title: 'Offer to the best writers',
+        price: price,
+        onSave: (price, payout) => controller.findWriter(order.id, price: price, payout: payout),
+      ),
+    );
+    if (started == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Asking the best writers now')));
+    }
+  }
+
+  /// Shows one order on its own, from the To do list.
+  void _openOrder(RequestModel order) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          backgroundColor: Colors.black,
+          appBar: AppBar(
+            title: Text('Order #${order.id.substring(0, 8)}', style: GoogleFonts.outfit(color: Colors.white)),
+            backgroundColor: Colors.black,
+            iconTheme: const IconThemeData(color: Colors.white),
+          ),
+          body: StreamBuilder<RequestModel?>(
+            stream: ref.read(firestoreServiceProvider).getRequestStream(order.id),
+            initialData: order,
+            builder: (context, snapshot) => ListView(
+              padding: const EdgeInsets.all(16),
+              children: [_buildRequestCard(context, snapshot.data ?? order)],
+            ),
+          ),
+        ),
+      ),
     );
   }
 

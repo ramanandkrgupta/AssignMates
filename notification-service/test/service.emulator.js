@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore } = require('firebase-admin/firestore');
 const { processOutboxMessage } = require('../lib/chat');
-const { syncWriterProfiles, toPublicProfile } = require('../lib/profiles');
+const { createProfileSync, syncWriterProfiles, toPublicProfile } = require('../lib/profiles');
 const { processTimeline } = require('../lib/timeline');
 
 assert.ok(process.env.FIRESTORE_EMULATOR_HOST, 'Refusing to run without the emulator');
@@ -115,4 +115,20 @@ test('email clean-up changes only the emails, and only with --apply', async () =
     assert.deepEqual((await db.doc(`requests/${o.id}`).get()).data().payments,
         [{ amount: 50, metadata: { paymentType: 'half' } }]);
     assert.equal(await removeEmails(db, true), 0);
+});
+
+test('a writer added while the service starts keeps their profile', async () => {
+    const doc = { id: 'joined-at-start', data: () => ({ role: 'writer' }) };
+    const empty = { docs: [], docChanges: () => [] };
+    const added = { docs: [doc], docChanges: () => [{ type: 'added', doc }] };
+    // Slow clean-up: the list of profiles is read after the new one is saved.
+    const slow = {
+        collection: (name) => {
+            const real = db.collection(name);
+            return { doc: (id) => real.doc(id), get: async () => { await new Promise((r) => setTimeout(r, 200)); return real.get(); } };
+        },
+    };
+    const sync = createProfileSync(slow);
+    await Promise.all([sync(empty), sync(added)]);
+    assert.equal((await db.doc('writer_profiles/joined-at-start').get()).exists, true);
 });

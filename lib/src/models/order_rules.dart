@@ -30,6 +30,11 @@ extension OrderRules on RequestModel {
 
   bool get canAssignWriter => ['created', 'verified', ..._awaitingPayment, 'in_progress'].contains(status);
 
+  /// A new search can start when there is none, or when the last one failed.
+  bool get canFindWriter => status == 'verified' && assignedWriterId == null && !isSearchingWriter;
+
+  bool get isSearchingWriter => status == 'verified' && matching?.state == 'searching';
+
   /// The price is fixed once the student has paid anything.
   bool get canEditPrice => paidAmount == 0;
 

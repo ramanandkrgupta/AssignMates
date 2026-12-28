@@ -111,6 +111,7 @@ Sign-in, profile, pricing, support and user-role screens are older and still cal
 | `paymentStatus` | `unpaid`, `half_paid`, `fully_paid` or `refunded`. Older orders have `paid` |
 | `verificationPhotos[]` | Proof of finished work |
 | `writerPayout` | What the writer earns, in rupees |
+| `matching` | Search for a writer: `state` (`searching`, `found`, `needs_admin`, `stopped`), `round`, `asked`, `nextRoundAt`. See [matching.md](matching.md) |
 | `deliveryArea` | College and city, for the writer. Never the full address |
 | `revisionNote`, `revisionCount` | Corrections the student asked for |
 | `estimatedDeliveryTime` | Free text such as "Today 5 pm" |
@@ -124,12 +125,15 @@ Sign-in, profile, pricing, support and user-role screens are older and still cal
 |---|---|
 | `requests/{id}/messages` | Delivered chat messages. Written only by the Node service |
 | `chat_outbox` | Messages being checked, or blocked |
+| `offers` | An order offered to one writer. Created and closed by the Node service; the writer sets only `response` |
+| `match_models/current` | The learning model and whether it is in use |
 | `contact_flags`, `chat_safety` | Blocked attempts, and a strike count per user. Admins only |
 | `writer_profiles` | What students may know about a writer. Written only by the Node service |
 | `notifications` | One document per notification. `targetUserId` is a user ID, or `admin` for all admins. `status` goes from `pending` to `sent` |
 | `pricing` | One document per city plus `default`: A4 page price, Ed Sheet price, urgency surcharges |
 | `enquiries` | Support messages, and a record of each tap on WhatsApp or Call |
 | `settings/community_links` | Links shown on the support screen |
+| `settings/service_status` | `aliveAt`, updated by the Node service every 5 minutes |
 
 ## Pricing
 

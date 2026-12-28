@@ -3,6 +3,7 @@ import 'package:assignmates/src/models/pricing_model.dart';
 import 'package:assignmates/src/models/request_model.dart';
 import 'package:assignmates/src/models/timeline_step.dart';
 import 'package:assignmates/src/models/user_model.dart';
+import 'package:assignmates/src/models/writer_offer_model.dart';
 import 'package:assignmates/src/services/cloudinary_service.dart';
 import 'package:assignmates/src/services/firestore_service.dart';
 import 'package:file_picker/file_picker.dart';
@@ -20,6 +21,9 @@ class FakeFirestoreService extends Fake implements FirestoreService {
   bool? clearsBalance;
   final notified = <String>[];
   final chat = <String>[];
+  final answers = <String, bool>{};
+  List<WriterOffer> offers = [];
+  DateTime? serviceAliveAt;
 
   FakeFirestoreService({this.order, this.user});
 
@@ -37,6 +41,18 @@ class FakeFirestoreService extends Fake implements FirestoreService {
 
   @override
   Future<void> createRequest(RequestModel request) async => order = request;
+
+  @override
+  Future<void> updateRequest(String requestId, Map<String, dynamic> data) async => changes = data;
+
+  @override
+  Future<void> answerOffer(String offerId, {required bool accept}) async => answers[offerId] = accept;
+
+  @override
+  Stream<List<WriterOffer>> getOpenOffersStream(String writerId) => Stream.value(offers);
+
+  @override
+  Stream<DateTime?> getServiceAliveStream() => Stream.value(serviceAliveAt);
 
   @override
   Future<void> updateUser(String uid, Map<String, dynamic> data) async => changes = data;
@@ -99,12 +115,17 @@ RequestModel makeOrder({
   double paid = 0,
   String? writer = 'writer1',
   String paymentStatus = 'unpaid',
+  DateTime? deadline,
+  int revisions = 0,
+  WriterSearch? matching,
 }) =>
     RequestModel(
       id: 'order-0001',
       studentId: 'student1',
       instructions: 'Write it',
-      deadline: DateTime(2027, 1, 10),
+      deadline: deadline ?? DateTime(2027, 1, 10),
+      revisionCount: revisions,
+      matching: matching,
       budget: budget,
       status: status,
       attachmentUrls: const [],

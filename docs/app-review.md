@@ -58,7 +58,6 @@ B1 to B10, B17 and B21 are fixed.
 | Problem | Suggestion |
 |---|---|
 | Each order is a full-size card, and every order ever placed is loaded each time. | A compact list with search and filters, loading 25 at a time. |
-| The tabs "Ongoing", "Paid" and "Final" do not say what needs attention. | A "Needs action" list: unassigned, unpaid, late, proof waiting. |
 | The Users list has no search, and one tap makes someone an admin with no confirmation or record. | Search, a confirmation dialog, and an audit entry. |
 
 ### All screens

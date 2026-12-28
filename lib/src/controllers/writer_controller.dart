@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/handwriting_model.dart';
 import '../models/order_rules.dart';
 import '../models/user_model.dart';
+import '../models/writer_offer_model.dart';
 import '../services/cloudinary_service.dart';
 import '../services/firestore_service.dart';
 import '../utils/app_exception.dart';
@@ -41,6 +42,12 @@ class WriterController extends OrderActions {
       messages: {'admin': 'The writer uploaded proof photos.'},
       changes: {'verificationPhotos': urls},
     );
+  }
+
+  /// The server decides who gets the order: the first writer to accept.
+  Future<void> answerOffer(WriterOffer offer, {required bool accept, DateTime? now}) async {
+    if (offer.isExpired(now ?? DateTime.now())) throw const AppException('This offer has ended.');
+    await db.answerOffer(offer.id, accept: accept);
   }
 
   Future<void> addSamples(AppUser writer, List<PlatformFile> photos) async {

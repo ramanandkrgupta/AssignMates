@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Tests: notification-service/test/rules.test.js
+// Tests: notification-service/test/rules.emulator.js
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
@@ -59,7 +59,9 @@ service cloud.firestore {
         && request.resource.data.budget == 0
         && request.resource.data.get('paidAmount', 0) == 0
         && request.resource.data.get('payments', []).size() == 0
-        && request.resource.data.get('assignedWriterId', null) == null;
+        && request.resource.data.get('assignedWriterId', null) == null
+        && request.resource.data.get('writerPayout', null) == null
+        && request.resource.data.get('matching', null) == null;
       allow update: if isAdmin()
         || (isStudent() && studentMove()
             && changed().hasOnly(['status', 'timeline', 'payments', 'paidAmount', 'paymentStatus',
@@ -100,6 +102,17 @@ service cloud.firestore {
       allow delete: if signedIn() && resource.data.senderId == uid() && resource.data.status == 'blocked';
     }
 
+    // Created and closed by the notification service. A writer can only answer.
+    match /offers/{offerId} {
+      allow read: if signedIn() && (resource.data.writerId == uid() || isAdmin());
+      allow update: if signedIn() && resource.data.writerId == uid()
+        && resource.data.status == 'open' && resource.data.response == null
+        && changed().hasOnly(['response'])
+        && request.resource.data.response in ['accept', 'decline'];
+      allow create, delete: if false;
+    }
+
+    match /match_models/{modelId} { allow read: if isAdmin(); }
     match /contact_flags/{flagId} { allow read: if isAdmin(); }
     match /chat_safety/{userId} { allow read: if isAdmin(); }
 

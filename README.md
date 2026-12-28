@@ -14,6 +14,7 @@ One Flutter app serves three roles: **student**, **writer** and **admin**. The a
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | How the system fits together, where code lives, the Firestore data model |
 | [docs/order-lifecycle.md](docs/order-lifecycle.md) | Every order status, who changes it, who gets notified |
+| [docs/matching.md](docs/matching.md) | How an order is offered to writers, the score, the learning model |
 | [docs/privacy-and-chat.md](docs/privacy-and-chat.md) | Who can see what, the order chat, handwriting review, special situations |
 | [docs/app-review.md](docs/app-review.md) | Known bugs and UI problems, in priority order |
 | [docs/automation-plan.md](docs/automation-plan.md) | The plan for moving from WhatsApp operations to an automated system |
@@ -62,13 +63,13 @@ flutter analyze
 flutter test test/architecture_test.dart test/controllers test/models test/screens test/utils
 ```
 
-The chat filter:
+The chat filter, and writer ranking:
 
 ```bash
 cd notification-service && npm test
 ```
 
-Chat, profiles and database rules, on a local Firestore emulator (needs Java; never touches live data):
+Writer matching, chat, profiles and database rules, on a local Firestore emulator (needs Java; never touches live data):
 
 ```bash
 cd notification-service && npm run test:emulator
@@ -78,7 +79,7 @@ State measured in December 2026: `flutter analyze` reports 104 issues (2 errors,
 
 ## Release
 
-When a release changes the chat, writer profiles or database rules, release in this order:
+When a release changes writer matching, chat, writer profiles or database rules, release in this order:
 
 1. **Notification service.** It creates `writer_profiles` when it starts.
 2. **Firestore rules.** First save a copy of the current rules from the Firebase console. The new chat does not work without them. Students and admins on the old app can carry on; writers on the old app cannot use Start Work, which is no longer needed.

@@ -132,3 +132,31 @@ test('notifications: only your own', async () => {
     await assertFails(setDoc(doc(as('stu'), 'notifications/n3'), { targetUserId: 'wri', body: 'call 98' }));
     await assertSucceeds(setDoc(doc(as('stu'), 'notifications/n4'), { targetUserId: 'admin' }));
 });
+
+test('a writer can answer only their own open offer, once', async () => {
+    const offer = { requestId: 'o1', writerId: 'wri', status: 'open', response: null, payout: 100 };
+    await env.withSecurityRulesDisabled(async (c) => {
+        await setDoc(doc(c.firestore(), 'offers/f1'), offer);
+        await setDoc(doc(c.firestore(), 'offers/f2'), { ...offer, status: 'taken' });
+        await setDoc(doc(c.firestore(), 'offers/f3'), { ...offer, writerId: 'other' });
+    });
+    await assertSucceeds(getDocs(query(collection(as('wri'), 'offers'), where('writerId', '==', 'wri'), where('status', '==', 'open'))));
+    await assertFails(getDoc(doc(as('stu'), 'offers/f1')));
+    await assertFails(getDoc(doc(as('wri'), 'offers/f3')));
+    await assertFails(updateDoc(doc(as('wri'), 'offers/f1'), { payout: 900 }));
+    await assertFails(updateDoc(doc(as('wri'), 'offers/f1'), { response: 'accept', status: 'accepted' }));
+    await assertFails(updateDoc(doc(as('wri'), 'offers/f2'), { response: 'accept' }));
+    await assertFails(updateDoc(doc(as('wri'), 'offers/f3'), { response: 'accept' }));
+    await assertFails(setDoc(doc(as('wri'), 'offers/f9'), offer));
+    await assertSucceeds(updateDoc(doc(as('wri'), 'offers/f1'), { response: 'accept' }));
+    await assertFails(updateDoc(doc(as('wri'), 'offers/f1'), { response: 'decline' }));
+});
+
+test('students and writers cannot start or change a writer search', async () => {
+    await setOrder({ status: 'verified', assignedWriterId: null });
+    for (const user of ['stu', 'wri']) {
+        await assertFails(updateDoc(doc(as(user), 'requests/o1'), { matching: { state: 'searching' }, writerPayout: 90 }));
+        await assertFails(updateDoc(doc(as(user), 'requests/o1'), { assignedWriterId: 'wri' }));
+    }
+    await assertSucceeds(updateDoc(doc(as('adm'), 'requests/o1'), { matching: { state: 'searching' }, writerPayout: 90 }));
+});

@@ -1,5 +1,6 @@
 import 'payment_model.dart';
 import 'timeline_step.dart';
+import 'writer_offer_model.dart';
 
 class RequestModel {
   final String id;
@@ -38,6 +39,7 @@ class RequestModel {
   final double? writerPayout; // What the writer earns, in rupees
   final String? revisionNote; // Latest correction the student asked for
   final int revisionCount;
+  final WriterSearch? matching; // Automatic search for a writer
 
   RequestModel({
     required this.id,
@@ -71,6 +73,7 @@ class RequestModel {
     this.writerPayout,
     this.revisionNote,
     this.revisionCount = 0,
+    this.matching,
   });
 
   /// The same order with [steps] as its history.
@@ -112,6 +115,7 @@ class RequestModel {
       'writerPayout': writerPayout,
       'revisionNote': revisionNote,
       'revisionCount': revisionCount,
+      'matching': matching?.toMap(),
     };
   }
 
@@ -157,6 +161,7 @@ class RequestModel {
       writerPayout: (map['writerPayout'] as num?)?.toDouble(),
       revisionNote: map['revisionNote'],
       revisionCount: map['revisionCount'] ?? 0,
+      matching: map['matching'] == null ? null : WriterSearch.fromMap(Map<String, dynamic>.from(map['matching'])),
     );
   }
 

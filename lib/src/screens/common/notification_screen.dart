@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../../services/firestore_service.dart';
 import '../../providers/auth_provider.dart';
 import '../../models/notification_model.dart';
+import '../open_notification.dart';
 
 import 'package:google_fonts/google_fonts.dart';
 
@@ -108,7 +109,7 @@ class _NotificationScreenState extends ConsumerState<NotificationScreen> {
               _sessionNewIds.addAll(unread);
               // Run in microtask to avoid build phase side effects
               Future.microtask(() {
-                ref.read(firestoreServiceProvider).markAllNotificationsAsRead(user.uid);
+                ref.read(firestoreServiceProvider).markAllNotificationsAsRead(user.uid, includeAdmin: isAdmin);
               });
             }
             _initialized = true;
@@ -186,12 +187,10 @@ class _NotificationScreenState extends ConsumerState<NotificationScreen> {
                       Text(DateFormat('MMM d, h:mm a').format(notification.createdAt), style: GoogleFonts.outfit(color: Colors.grey[400], fontSize: 12)),
                     ],
                   ),
-                  onTap: () async {
-                    if (!notification.isRead) {
-                      await ref.read(firestoreServiceProvider).markNotificationAsRead(notification.id);
-                      setState(() => _sessionNewIds.remove(notification.id));
-                    }
-                  },
+                  onTap: () => openNotification(context, ref,
+                      role: appUser?.role ?? 'student',
+                      type: notification.type,
+                      requestId: notification.payload?['requestId']),
                 ),
               );
             },

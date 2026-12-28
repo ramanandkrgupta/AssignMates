@@ -4,6 +4,9 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../services/firestore_service.dart';
 import '../../models/user_model.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/writer_provider.dart';
+import 'colleges_screen.dart';
+import 'writer_applications_screen.dart';
 import 'writer_review_screen.dart';
 
 class AdminWritersScreen extends ConsumerWidget {
@@ -12,6 +15,7 @@ class AdminWritersScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final firestoreService = ref.watch(firestoreServiceProvider);
+    final waiting = ref.watch(writerApplicationsProvider).value?.where((a) => a.isPending).length ?? 0;
     return Scaffold(
       appBar: AppBar(
         title: Text('Writers', style: GoogleFonts.outfit(fontWeight: FontWeight.bold, color: Colors.black)),
@@ -19,6 +23,21 @@ class AdminWritersScreen extends ConsumerWidget {
         backgroundColor: const Color(0xFFFFAF00),
         elevation: 0,
         actions: [
+          IconButton(
+            tooltip: 'Colleges',
+            icon: const Icon(Icons.school_outlined, color: Colors.black),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CollegesScreen())),
+          ),
+          IconButton(
+            tooltip: 'Applications',
+            icon: Badge.count(
+              count: waiting,
+              isLabelVisible: waiting > 0,
+              child: const Icon(Icons.how_to_reg_outlined, color: Colors.black),
+            ),
+            onPressed: () =>
+                Navigator.push(context, MaterialPageRoute(builder: (_) => const WriterApplicationsScreen())),
+          ),
           IconButton(
             icon: const Icon(Icons.logout, color: Colors.black),
             onPressed: () => ref.read(authControllerProvider.notifier).signOut(),
@@ -69,6 +88,7 @@ class AdminWritersScreen extends ConsumerWidget {
                    subtitle: Text(() {
                      final waiting = user.sampleWorkUrls.where((url) => !user.approvedSampleUrls.contains(url)).length;
                      return [
+                       if (!user.isWriterApproved) 'Not verified',
                        'Handwriting ${user.handwriting?.grade ?? 'not checked'}',
                        if (waiting > 0) '$waiting samples to check',
                      ].join(' · ');

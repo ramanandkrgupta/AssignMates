@@ -4,7 +4,9 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../models/handwriting_model.dart';
 import '../../models/user_model.dart';
 import '../../providers/auth_provider.dart';
+import '../../controllers/writer_application_controller.dart';
 import '../../controllers/writer_controller.dart';
+import '../../widgets/reason_dialog.dart';
 import '../../widgets/run_action.dart';
 import '../common/media_viewer_screen.dart';
 
@@ -58,6 +60,21 @@ class _WriterReviewScreenState extends ConsumerState<WriterReviewScreen> {
     if (!mounted) return;
     setState(() => _saving = false);
     if (saved) Navigator.pop(context);
+  }
+
+  Future<void> _suspend() async {
+    final adminId = ref.read(authStateProvider).value?.uid;
+    final reason = await askReason(context, title: 'Why are you stopping this writer?', button: 'Stop writer');
+    if (reason == null || adminId == null || !mounted) return;
+    setState(() => _saving = true);
+    final done = await runAction(
+      context,
+      () => ref.read(writerApplicationControllerProvider).suspend(widget.writer.uid, reason, adminId: adminId),
+      success: 'Writer stopped',
+    );
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (done) Navigator.pop(context);
   }
 
   @override
@@ -117,6 +134,12 @@ class _WriterReviewScreenState extends ConsumerState<WriterReviewScreen> {
             onPressed: _saving ? null : _save,
             style: ElevatedButton.styleFrom(backgroundColor: _brand, foregroundColor: Colors.black),
             child: Text(_saving ? 'Saving…' : 'Save review'),
+          ),
+          const SizedBox(height: 24),
+          TextButton(
+            onPressed: _saving ? null : _suspend,
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('Stop this writer'),
           ),
         ],
       ),

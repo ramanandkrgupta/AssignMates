@@ -18,7 +18,10 @@ final studentOrderStatsProvider = StreamProvider.autoDispose<OrderStats>((ref) {
     data: (user) {
       if (user == null) return Stream.value(OrderStats());
 
-      return ref.watch(firestoreServiceProvider).getStudentRequests(user.uid).map((requests) {
+      final db = ref.watch(firestoreServiceProvider);
+      final orders =
+          user.role == 'writer' ? db.getWriterRequestsStream(user.uid) : db.getStudentRequests(user.uid);
+      return orders.map((requests) {
         int active = 0;
         int completed = 0;
         int cancelled = 0;

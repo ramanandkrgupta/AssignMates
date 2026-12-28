@@ -18,7 +18,8 @@ import '../common/media_viewer_screen.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/firestore_service.dart';
 import '../../models/user_model.dart';
-import '../home/home_screen.dart';
+import '../../controllers/profile_controller.dart';
+import '../../providers/navigation_provider.dart';
 import '../../models/pricing_model.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 
@@ -336,13 +337,14 @@ class _CreateRequestScreenState extends ConsumerState<CreateRequestScreen> {
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
           ElevatedButton(
             onPressed: () async {
-               if (phoneController.text.isEmpty) return;
-               await ref.read(firestoreServiceProvider).updateUser(user.uid, {
-                 'location': addressController.text,
-                 'phoneNumber': phoneController.text,
+               final profile = ref.read(profileControllerProvider);
+               final saved = await runAction(context, () async {
+                 await profile.savePhone(user.uid, phoneController.text);
+                 if (addressController.text.trim().isNotEmpty) {
+                   await profile.saveAddress(user.uid, addressController.text);
+                 }
                });
-
-
+               if (!saved) return;
                if (context.mounted) Navigator.pop(context);
             },
             style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFAF00), foregroundColor: Colors.white),
@@ -372,6 +374,7 @@ class _CreateRequestScreenState extends ConsumerState<CreateRequestScreen> {
               deadline: _deadline!,
               pageType: _pageType,
               pageCount: _pageCount,
+              quotedPrice: _estimatedPrice,
               pdfs: _selectedPdfs,
               images: _selectedImages,
               videos: _selectedVideos,

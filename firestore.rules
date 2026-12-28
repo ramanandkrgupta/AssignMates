@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Tests: notification-service/test/rules.test.js
+// Tests: notification-service/test/rules.emulator.js
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
@@ -21,10 +21,53 @@ service cloud.firestore {
         && request.resource.data.get('role', '') == 'student'
         && request.resource.data.get('isWriterApproved', false) == false
         && request.resource.data.get('rating', 0) == 0
-        && !request.resource.data.keys().hasAny(['handwriting', 'approvedSampleUrls']);
+        && !request.resource.data.keys().hasAny(['handwriting', 'approvedSampleUrls', 'pageTypes', 'pagesPerDay']);
       allow update: if isAdmin() || (signedIn() && uid() == userId
-        && changed().hasOnly(['displayName', 'photoURL', 'collegeId', 'city', 'phoneNumber',
+        && changed().hasOnly(['displayName', 'photoURL', 'collegeId', 'collegeKey', 'city', 'phoneNumber',
                               'location', 'fcmToken', 'sampleWorkUrls', 'isAvailable']));
+      allow delete: if false;
+    }
+
+    // Personal details of people who want to write. Only the applicant and
+    // admins can read them. The applicant can never approve themselves.
+    match /writer_applications/{userId} {
+      function isOwner() { return signedIn() && uid() == userId; }
+      function applicantFields() {
+        return ['uid', 'fullName', 'phone', 'collegeName', 'collegeKey', 'city', 'course', 'pageTypes',
+                'pagesPerDay', 'upiId', 'sampleUrls', 'codePhotoUrl', 'device', 'status', 'submittedAt'];
+      }
+      function isValid() {
+        let d = request.resource.data;
+        return d.status == 'pending' && d.uid == userId
+          && d.fullName is string && d.fullName.size() <= 100
+          && d.phone.matches('^[6-9][0-9]{9}$')
+          && d.submittedAt is int
+          && d.sampleUrls.size() >= 2 && d.sampleUrls.size() <= 4
+          && d.codePhotoUrl.size() > 0;
+      }
+      allow get: if isOwner() || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        || (isOwner() && isValid() && request.resource.data.keys().hasOnly(applicantFields()));
+      allow update: if isAdmin()
+        || (isOwner() && isValid() && resource.data.status in ['pending', 'changes_needed']
+            // Every edit gets a new time, so old duplicate checks stop counting.
+            && request.resource.data.submittedAt > resource.data.submittedAt
+            && changed().hasOnly(applicantFields()));
+      allow delete: if false;
+    }
+
+    // Anyone can add a missing college. It shows in search once an admin has
+    // checked it.
+    match /colleges/{collegeId} {
+      allow get: if signedIn();
+      allow list: if signedIn() && (resource.data.status == 'verified' || isAdmin());
+      allow create: if isAdmin() || (signedIn()
+        && request.resource.data.keys().hasOnly(['name', 'city', 'status', 'addedBy', 'createdAt'])
+        && request.resource.data.status == 'new' && request.resource.data.addedBy == uid()
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 3 && request.resource.data.name.size() <= 100);
+      allow update: if isAdmin();
       allow delete: if false;
     }
 
@@ -59,7 +102,9 @@ service cloud.firestore {
         && request.resource.data.budget == 0
         && request.resource.data.get('paidAmount', 0) == 0
         && request.resource.data.get('payments', []).size() == 0
-        && request.resource.data.get('assignedWriterId', null) == null;
+        && request.resource.data.get('assignedWriterId', null) == null
+        && request.resource.data.get('writerPayout', null) == null
+        && request.resource.data.get('matching', null) == null;
       allow update: if isAdmin()
         || (isStudent() && studentMove()
             && changed().hasOnly(['status', 'timeline', 'payments', 'paidAmount', 'paymentStatus',
@@ -100,6 +145,17 @@ service cloud.firestore {
       allow delete: if signedIn() && resource.data.senderId == uid() && resource.data.status == 'blocked';
     }
 
+    // Created and closed by the notification service. A writer can only answer.
+    match /offers/{offerId} {
+      allow read: if signedIn() && (resource.data.writerId == uid() || isAdmin());
+      allow update: if signedIn() && resource.data.writerId == uid()
+        && resource.data.status == 'open' && resource.data.response == null
+        && changed().hasOnly(['response'])
+        && request.resource.data.response in ['accept', 'decline'];
+      allow create, delete: if false;
+    }
+
+    match /match_models/{modelId} { allow read: if isAdmin(); }
     match /contact_flags/{flagId} { allow read: if isAdmin(); }
     match /chat_safety/{userId} { allow read: if isAdmin(); }
 

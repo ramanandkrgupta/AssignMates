@@ -5,8 +5,8 @@
     "main": "index.js",
     "scripts": {
         "start": "node index.js",
-        "test": "node --test test/contact_filter.test.js",
-        "test:emulator": "npx firebase-tools@14 emulators:exec --config ../firebase.json --only firestore --project demo-assignmates \"node --test test/service.emulator.js test/rules.emulator.js\""
+        "test": "node --test test/contact_filter.test.js test/matching.test.js test/place.test.js",
+        "test:emulator": "npx firebase-tools@14 emulators:exec --config ../firebase.json --only firestore --project demo-assignmates \"node --test test/service.emulator.js test/matching.emulator.js test/applications.emulator.js test/rules.emulator.js\""
     },
     "dependencies": {
         "firebase-admin": "^11.11.0",

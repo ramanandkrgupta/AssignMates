@@ -21,6 +21,8 @@ class PrivacyPolicyScreen extends StatelessWidget {
           children: [
             _buildSection('1. Data Collection',
               'We collect information you provide directly to us, such as when you create an account, submit an assignment request, or communicate with our support team.'),
+            _buildSection('For Writers',
+              'If you apply to become a writer, we also collect your full name, phone number, college, course, UPI ID, photos of your handwriting, and your phone model, Android version, app version and a device ID. We use them to check that you are a real person, to stop duplicate accounts and to pay you. Only our team can see them. We may ask to see your college ID on a call, but we do not save a copy.'),
             _buildSection('2. How We Use Information',
               'We use the information we collect to provide, maintain, and improve our services, including matching students with writers and processing payments.'),
             _buildSection('3. Information Sharing',
@@ -31,7 +33,7 @@ class PrivacyPolicyScreen extends StatelessWidget {
               'If you have any questions about this Privacy Policy, please contact us via the Support Hub.'),
             const SizedBox(height: 40),
             Center(
-              child: Text('Last Updated: December 2025',
+              child: Text('Last Updated: December 2026',
                 style: GoogleFonts.outfit(color: Colors.grey, fontSize: 12)),
             ),
             const SizedBox(height: 20),

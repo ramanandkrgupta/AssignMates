@@ -8,7 +8,7 @@ How an order moves today. The rules are in `lib/src/models/order_rules.dart`, an
 stateDiagram-v2
   [*] --> created: student submits
   created --> verified: admin confirms page count
-  verified --> assigned: admin picks writer and price
+  verified --> assigned: a writer accepts an offer, or admin picks one
   created --> assigned: admin can skip verification
   assigned --> in_progress: student pays 50% or 100%
   in_progress --> review_pending: writer uploads proof
@@ -21,7 +21,11 @@ stateDiagram-v2
 
 Students can cancel until they pay. An admin can cancel any open order; if money was paid, Order History shows a refund due.
 
+While offers are out, the order stays `verified` and `matching.state` is `searching`. See [matching.md](matching.md).
+
 An admin can replace the writer until proof is submitted. The price is fixed after the first payment.
+
+The estimate the student sees is saved on the order (`quotedPrice`). It becomes the suggested price and does not rise when we are slow. It changes only if an admin corrects the page count. The admin can still type another price, and sees the student's estimate next to it.
 
 `payment_pending` is handled throughout the code, but nothing sets it. An `assigned` order is the one waiting for payment.
 
@@ -31,7 +35,7 @@ An admin can replace the writer until proof is submitted. The price is fixed aft
 |---|---|---|---|
 | `created` | Student | Create request | Student, admin |
 | `verified` | Admin | Order board | Student |
-| `assigned` | Admin | Assign writer | Student, writer |
+| `assigned` | Writer accepts an offer, or an admin | Offers, or Assign writer | Student, writer (and admin, for an offer) |
 | `in_progress` | Student payment, or an admin recording one | Orders | Student, admin, writer |
 | `review_pending` | Writer | Writer orders | Student, admin |
 | `in_progress` again | Student | Ask for a correction | Admin, writer |
@@ -45,8 +49,6 @@ There is no Start Work button: payment starts the work.
 ## What still happens outside the app
 
 - Taking orders that arrive on WhatsApp and typing or forwarding the details
-- Posting to writer groups and finding someone who accepts
-- Choosing a writer from the same college or nearby
 - Paying the writer (the agreed amount is saved on the order)
 - Booking a courier, or arranging self-delivery and its charge
 - Giving the writer the exact delivery address, when the writer delivers

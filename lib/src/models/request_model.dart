@@ -1,5 +1,6 @@
 import 'payment_model.dart';
 import 'timeline_step.dart';
+import 'writer_offer_model.dart';
 
 class RequestModel {
   final String id;
@@ -20,6 +21,8 @@ class RequestModel {
   final List<PaymentTransaction> payments;
 
   final double finalAmount;
+  final double quotedPrice; // Estimate the student saw when ordering. 0 on older orders
+  final int quotedPages; // Page count the estimate was for
   final String? assignedWriterId;
   final bool isPageCountVerified;
   final bool isLocationVerified;
@@ -38,6 +41,7 @@ class RequestModel {
   final double? writerPayout; // What the writer earns, in rupees
   final String? revisionNote; // Latest correction the student asked for
   final int revisionCount;
+  final WriterSearch? matching; // Automatic search for a writer
 
   RequestModel({
     required this.id,
@@ -55,6 +59,8 @@ class RequestModel {
     this.timeline = const [],
     this.payments = const [],
     this.finalAmount = 0.0,
+    this.quotedPrice = 0.0,
+    this.quotedPages = 0,
     this.assignedWriterId,
     this.isPageCountVerified = false,
     this.isLocationVerified = false,
@@ -71,6 +77,7 @@ class RequestModel {
     this.writerPayout,
     this.revisionNote,
     this.revisionCount = 0,
+    this.matching,
   });
 
   /// The same order with [steps] as its history.
@@ -96,6 +103,8 @@ class RequestModel {
       'timeline': timeline.map((x) => x.toMap()).toList(),
       'payments': payments.map((x) => x.toMap()).toList(),
       'finalAmount': finalAmount,
+      'quotedPrice': quotedPrice,
+      'quotedPages': quotedPages,
       'assignedWriterId': assignedWriterId,
       'isPageCountVerified': isPageCountVerified,
       'isLocationVerified': isLocationVerified,
@@ -112,6 +121,7 @@ class RequestModel {
       'writerPayout': writerPayout,
       'revisionNote': revisionNote,
       'revisionCount': revisionCount,
+      'matching': matching?.toMap(),
     };
   }
 
@@ -141,6 +151,8 @@ class RequestModel {
           : [],
 
       finalAmount: (map['finalAmount'] ?? 0).toDouble(),
+      quotedPrice: (map['quotedPrice'] as num? ?? 0).toDouble(),
+      quotedPages: (map['quotedPages'] as num? ?? 0).toInt(),
       assignedWriterId: map['assignedWriterId'],
       isPageCountVerified: map['isPageCountVerified'] ?? false,
       isLocationVerified: map['isLocationVerified'] ?? false,
@@ -157,6 +169,7 @@ class RequestModel {
       writerPayout: (map['writerPayout'] as num?)?.toDouble(),
       revisionNote: map['revisionNote'],
       revisionCount: map['revisionCount'] ?? 0,
+      matching: map['matching'] == null ? null : WriterSearch.fromMap(Map<String, dynamic>.from(map['matching'])),
     );
   }
 

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/navigation_provider.dart';
 import '../../providers/notification_provider.dart';
 import '../../widgets/geometric_background.dart';
 import '../../widgets/animated_notification_icon.dart';
@@ -11,8 +12,6 @@ import '../student/profile_screen.dart';
 
 import '../student/support_screen.dart';
 import '../common/notification_screen.dart';
-
-final homeTabIndexProvider = StateProvider<int>((ref) => 0);
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});

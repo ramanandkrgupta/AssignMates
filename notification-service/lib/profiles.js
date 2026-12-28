@@ -34,4 +34,20 @@ async function syncWriterProfiles(db, snapshot, isFirst) {
         : profiles.doc(change.doc.id).set(toPublicProfile(change.doc.id, change.doc.data())))));
 }
 
-module.exports = { writerCode, toPublicProfile, syncWriterProfiles };
+/**
+ * Handles snapshots one after another. Side by side, the clean-up for the first
+ * one could delete the profile of a writer added a moment later.
+ */
+function createProfileSync(db) {
+    let isFirst = true;
+    let last = Promise.resolve();
+    return (snapshot) => {
+        last = last.catch(() => {}).then(async () => {
+            await syncWriterProfiles(db, snapshot, isFirst);
+            isFirst = false;
+        });
+        return last;
+    };
+}
+
+module.exports = { writerCode, toPublicProfile, syncWriterProfiles, createProfileSync };

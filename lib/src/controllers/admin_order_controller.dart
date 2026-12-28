@@ -3,8 +3,10 @@ import '../models/order_rules.dart';
 import '../models/payment_model.dart';
 import '../models/request_model.dart';
 import '../models/user_model.dart';
+import '../models/writer_offer_model.dart';
 import '../services/firestore_service.dart';
 import '../utils/app_exception.dart';
+import '../utils/place.dart';
 import 'order_actions.dart';
 
 final adminOrderControllerProvider =
@@ -39,25 +41,44 @@ class AdminOrderController extends OrderActions {
 
   /// 2 for the same college, 1 for the same city, otherwise 0.
   static int nearness(AppUser writer, AppUser? student) {
-    bool same(String? a, String? b) =>
-        (a ?? '').trim().isNotEmpty && a!.trim().toLowerCase() == b?.trim().toLowerCase();
-    if (same(writer.collegeId, student?.collegeId)) return 2;
-    return same(writer.city, student?.city) ? 1 : 0;
+    if (student == null) return 0;
+    String college(AppUser user) => user.collegeKey ?? collegeKeyFor(user.collegeId, user.city);
+    String city(AppUser user) => placeKey(canonicalCity(user.city));
+    if (college(writer).isNotEmpty && college(writer) == college(student)) return 2;
+    return city(writer).isNotEmpty && city(writer) == city(student) ? 1 : 0;
   }
 
   Future<double> suggestedPrice(RequestModel order, AppUser? student) async {
     if (order.budget > 0) return order.budget;
+    if (order.quotedTotal > 0) return order.quotedTotal;
     final pricing = await db.getPricing(student?.city ?? 'Default');
     return pricing.estimate(pageType: order.pageType, pageCount: order.pageCount, deadline: order.deadline);
+  }
+
+  /// Asks the server to offer this order to the best writers. Restarting a
+  /// failed search asks everyone again, for example with higher pay.
+  Future<void> findWriter(String orderId, {required double price, required double payout}) async {
+    _checkPrice(price, payout);
+    final order = await freshOrder(orderId, (o) => o.canFindWriter);
+    await db.updateRequest(order.id, {
+      'budget': price,
+      'finalAmount': price,
+      'writerPayout': payout,
+      'matching': WriterSearch(id: '${DateTime.now().millisecondsSinceEpoch}', state: 'searching').toMap(),
+    });
+  }
+
+  static void _checkPrice(double price, double payout) {
+    if (price < 1) throw const AppException('Enter the price.');
+    if (payout < 1 || payout > price) {
+      throw const AppException('The writer\'s pay must be more than zero and not more than the price.');
+    }
   }
 
   /// Assigns or replaces the writer, or edits the price and the writer's pay.
   Future<void> assignWriter(String orderId, String writerId,
       {required double price, required double payout}) async {
-    if (price < 1) throw const AppException('Enter the price.');
-    if (payout < 0 || payout > price) {
-      throw const AppException('The writer\'s pay must not be more than the price.');
-    }
+    _checkPrice(price, payout);
     final order = await freshOrder(
         orderId, (o) => o.canAssignWriter && (o.canEditPrice || o.budget == price));
 

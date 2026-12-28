@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:photo_view/photo_view.dart';
 import '../../controllers/writer_controller.dart';
+import '../../widgets/offer_list.dart';
 import '../../widgets/run_action.dart';
 import '../../services/firestore_service.dart';
 import '../../models/user_model.dart';
@@ -252,23 +253,7 @@ class _WriterHomeScreenState extends ConsumerState<WriterHomeScreen> {
                    ),
                    const SizedBox(height: 32),
 
-                   SizedBox(
-                     width: double.infinity,
-                     child: ElevatedButton(
-                       onPressed: () {},
-                       style: ElevatedButton.styleFrom(
-                         backgroundColor: Colors.black,
-                         foregroundColor: Colors.white,
-                         padding: const EdgeInsets.symmetric(vertical: 16),
-                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                       ),
-                       child: Text(
-                         'Admin will assign you assignments if you are available',
-                         style: GoogleFonts.outfit(fontWeight: FontWeight.bold),
-                         textAlign: TextAlign.center,
-                       ),
-                     ),
-                   ),
+                   OfferList(writerId: user.uid, showEmpty: true),
 
                    const SizedBox(height: 40),
 

@@ -71,6 +71,8 @@ Store the college ID photo privately, limit it to admins, and delete it once che
 
 ### 2. Matching
 
+**First version built.** [matching.md](matching.md) describes what runs today. The rest of this section is the target: distance, ratings and pages per day are not used yet.
+
 A writer is considered only if active, available, skilled for the page type, and able to finish on time: pages in hand plus this order must fit pages per day × days left.
 
 | Factor | Points† |

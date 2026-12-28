@@ -548,7 +548,11 @@ class _RequestHistoryScreenState extends ConsumerState<RequestHistoryScreen> {
                 const Icon(Icons.account_balance_wallet_outlined, size: 18, color: Color(0xFFFFAF00)),
                 const SizedBox(width: 6),
                 Text(
-                  request.budget > 0 ? '₹${request.budget.toStringAsFixed(0)}' : 'Budget TBD',
+                  request.budget > 0
+                      ? '₹${request.budget.toStringAsFixed(0)}'
+                      : request.quotedTotal > 0
+                          ? 'Estimate ₹${request.quotedTotal.toStringAsFixed(0)}'
+                          : 'Budget TBD',
                   style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.white)
                 ),
                 if (request.paidAmount > 0)

@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/auth_provider.dart';
 import '../../models/user_model.dart';
-import '../../services/firestore_service.dart';
+import '../../controllers/profile_controller.dart';
+import '../../widgets/college_picker.dart';
+import '../../widgets/run_action.dart';
+import '../writer/writer_application_screen.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -34,12 +37,6 @@ class ProfileScreen extends ConsumerWidget {
         elevation: 0,
         centerTitle: false,
         iconTheme: const IconThemeData(color: Colors.black),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.settings_outlined, color: Colors.black54),
-            onPressed: () {}, // For future settings
-          ),
-        ],
       ),
       body: SingleChildScrollView(
         physics: const BouncingScrollPhysics(),
@@ -67,8 +64,13 @@ class ProfileScreen extends ConsumerWidget {
             const SizedBox(height: 32),
 
             // Support & Policy Section
-            _buildSectionTitle('SUPPORT & LEGAL'),
+            _buildSectionTitle('MORE'),
             const SizedBox(height: 12),
+            if (user.role == 'student' || (user.role == 'writer' && !user.isWriterApproved))
+              _buildMenuTile(context, Icons.edit_note,
+                  user.role == 'writer' ? 'Verify my writer account' : 'Earn as a writer', onTap: () {
+                Navigator.push(context, MaterialPageRoute(builder: (context) => const WriterApplicationScreen()));
+              }),
             _buildMenuTile(context, Icons.headset_mic_outlined, 'Help & Support', onTap: () {
                Navigator.push(context, MaterialPageRoute(builder: (context) => const SupportScreen()));
             }),
@@ -209,7 +211,8 @@ class ProfileScreen extends ConsumerWidget {
         children: [
           _buildInfoTile(context, ref, user, 'Phone', user.phoneNumber ?? 'Add Number', Icons.phone_outlined, 'phoneNumber'),
           _buildDivider(),
-          _buildInfoTile(context, ref, user, 'City', user.city ?? 'Add City', Icons.location_city_outlined, 'city'),
+          _buildInfoTile(context, ref, user, 'College and city',
+              [user.collegeId, user.city].nonNulls.where((s) => s.isNotEmpty).join(', '), Icons.school_outlined, 'college'),
           _buildDivider(),
           _buildInfoTile(context, ref, user, 'Full Address', user.location ?? 'Add Address', Icons.map_outlined, 'location', isLocation: true),
         ],
@@ -228,8 +231,16 @@ class ProfileScreen extends ConsumerWidget {
       title: Text(label, style: GoogleFonts.outfit(fontSize: 12, color: Colors.grey)),
       subtitle: Text(value, style: GoogleFonts.outfit(fontSize: 15, fontWeight: FontWeight.w600, color: Colors.black)),
       trailing: const Icon(Icons.edit_outlined, size: 18, color: Color(0xFFFFAF00)),
-      onTap: () => _showEditDialog(context, ref, user, label, value, key, isLocation: isLocation),
+      onTap: () => key == 'college'
+          ? _editCollege(context, ref, user)
+          : _showEditDialog(context, ref, user, label, value, key, isLocation: isLocation),
     );
+  }
+
+  Future<void> _editCollege(BuildContext context, WidgetRef ref, AppUser user) async {
+    final college = await pickCollege(context);
+    if (college == null || !context.mounted) return;
+    await runAction(context, () => ref.read(profileControllerProvider).saveCollege(user.uid, college), success: 'Saved');
   }
 
   Widget _buildDivider() => Padding(
@@ -343,8 +354,13 @@ class ProfileScreen extends ConsumerWidget {
               ElevatedButton(
                 onPressed: () async {
                   if (controller.text.isNotEmpty) {
-                     await ref.read(firestoreServiceProvider).updateUser(user.uid, {fieldKey: controller.text});
-                     if (context.mounted) Navigator.pop(context);
+                     final profile = ref.read(profileControllerProvider);
+                     final saved = await runAction(
+                         context,
+                         () => isLocation
+                             ? profile.saveAddress(user.uid, controller.text)
+                             : profile.savePhone(user.uid, controller.text));
+                     if (saved && context.mounted) Navigator.pop(context);
                   }
                 },
                 style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFAF00), foregroundColor: Colors.white),
@@ -368,8 +384,9 @@ class ProfileScreen extends ConsumerWidget {
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Stay')),
           ElevatedButton(
             onPressed: () {
-              ref.read(authControllerProvider.notifier).signOut();
+              final auth = ref.read(authControllerProvider.notifier);
               Navigator.of(context).popUntil((route) => route.isFirst);
+              auth.signOut();
             },
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
             child: const Text('Exit'),

@@ -13,6 +13,10 @@ extension OrderRules on RequestModel {
     return due < 1 ? 0 : due;
   }
 
+  /// The student's estimate, adjusted when an admin corrected the page count.
+  /// Our own delay never makes it more expensive. 0 when there was no estimate.
+  double get quotedTotal => quotedPages < 1 ? quotedPrice : quotedPrice / quotedPages * pageCount;
+
   bool get canVerify => status == 'created';
 
   bool get canStudentCancel =>
@@ -29,6 +33,11 @@ extension OrderRules on RequestModel {
   bool get needsRefund => status == 'cancelled' && paidAmount > 0 && paymentStatus != 'refunded';
 
   bool get canAssignWriter => ['created', 'verified', ..._awaitingPayment, 'in_progress'].contains(status);
+
+  /// A new search can start when there is none, or when the last one failed.
+  bool get canFindWriter => status == 'verified' && assignedWriterId == null && !isSearchingWriter;
+
+  bool get isSearchingWriter => status == 'verified' && matching?.state == 'searching';
 
   /// The price is fixed once the student has paid anything.
   bool get canEditPrice => paidAmount == 0;

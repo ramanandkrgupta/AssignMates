@@ -1,12 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../../providers/auth_provider.dart';
-import 'package:cloudinary_public/cloudinary_public.dart';
-import 'package:file_picker/file_picker.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
-import '../../services/firestore_service.dart';
-import '../../models/user_model.dart'; // Ensure UserModel is imported
+import '../../providers/navigation_provider.dart';
 import '../student/profile_screen.dart'; // Reusing Profile Screen
 
 import 'writer_home_screen.dart';
@@ -21,11 +16,11 @@ class WriterDashboardScreen extends ConsumerStatefulWidget {
 }
 
 class _WriterDashboardScreenState extends ConsumerState<WriterDashboardScreen> {
-  int _selectedIndex = 0;
   static const Color primaryOrange = Color(0xFFFFAF00);
 
   @override
   Widget build(BuildContext context) {
+    final selectedIndex = ref.watch(writerTabIndexProvider);
     // Writer Screens
     final List<Widget> screens = [
       const WriterHomeScreen(),
@@ -36,7 +31,7 @@ class _WriterDashboardScreenState extends ConsumerState<WriterDashboardScreen> {
 
     return Scaffold(
       extendBody: true,
-      body: screens[_selectedIndex],
+      body: screens[selectedIndex],
       bottomNavigationBar: NavigationBarTheme(
         data: NavigationBarThemeData(
           labelTextStyle: WidgetStateProperty.all(
@@ -51,8 +46,8 @@ class _WriterDashboardScreenState extends ConsumerState<WriterDashboardScreen> {
         ),
         child: NavigationBar(
           height: 80,
-          selectedIndex: _selectedIndex,
-          onDestinationSelected: (index) => setState(() => _selectedIndex = index),
+          selectedIndex: selectedIndex,
+          onDestinationSelected: (index) => ref.read(writerTabIndexProvider.notifier).state = index,
           backgroundColor: Colors.black,
           indicatorColor: primaryOrange,
           destinations: const [

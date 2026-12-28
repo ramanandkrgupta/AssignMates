@@ -14,6 +14,9 @@ final onboardingSeenProvider = FutureProvider<bool>((ref) async {
   return prefs.getBool('hasSeenOnboarding') ?? false;
 });
 
+/// Chooses the first screen from the sign-in state, role and profile. It stays
+/// at the bottom of the app, so signing in, signing out or a new role changes
+/// the screen by itself. No other screen may navigate to a role's home.
 class SplashScreen extends ConsumerWidget {
   const SplashScreen({super.key});
 
@@ -23,6 +26,7 @@ class SplashScreen extends ConsumerWidget {
     final onboardingSeenAsync = ref.watch(onboardingSeenProvider);
 
     return authState.when(
+      skipLoadingOnReload: true,
       data: (user) {
         if (user != null) {
           if (user.role == 'admin') {

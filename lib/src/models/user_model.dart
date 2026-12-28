@@ -8,7 +8,8 @@ class AppUser extends Equatable {
   final String? email;
   final String? photoURL;
   final String role; // 'student', 'writer', 'admin'
-  final String? collegeId;
+  final String? collegeId; // The college name
+  final String? collegeKey; // ID in `colleges`; null for older accounts
   final String? city;
   final String? phoneNumber;
   final String? location;
@@ -30,6 +31,7 @@ class AppUser extends Equatable {
     this.photoURL,
     this.role = 'student',
     this.collegeId,
+    this.collegeKey,
     this.city,
     this.phoneNumber,
     this.location,
@@ -51,6 +53,7 @@ class AppUser extends Equatable {
       'photoURL': photoURL,
       'role': role,
       'collegeId': collegeId,
+      'collegeKey': collegeKey,
       'city': city,
       'phoneNumber': phoneNumber,
       'location': location,
@@ -71,6 +74,7 @@ class AppUser extends Equatable {
       photoURL: map['photoURL'],
       role: map['role'] ?? 'student',
       collegeId: map['collegeId'],
+      collegeKey: map['collegeKey'],
       city: map['city'],
       phoneNumber: map['phoneNumber'],
       location: map['location'],
@@ -95,6 +99,7 @@ class AppUser extends Equatable {
         photoURL,
         role,
         collegeId,
+        collegeKey,
         city,
         phoneNumber,
         location,

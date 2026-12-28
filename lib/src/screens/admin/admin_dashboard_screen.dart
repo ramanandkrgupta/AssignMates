@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../providers/navigation_provider.dart';
 
 import 'admin_orders_screen.dart';
 import 'admin_enquiries_screen.dart';
@@ -16,12 +17,12 @@ class AdminDashboardScreen extends ConsumerStatefulWidget {
 }
 
 class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
-  int _selectedIndex = 0;
 
   static const Color primaryOrange = Color(0xFFFFAF00);
 
   @override
   Widget build(BuildContext context) {
+    final selectedIndex = ref.watch(adminTabIndexProvider);
     // Admin Screens
     final List<Widget> screens = [
       const AdminOrdersScreen(),
@@ -32,7 +33,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     ];
 
     return Scaffold(
-      body: screens[_selectedIndex],
+      body: screens[selectedIndex],
       bottomNavigationBar: NavigationBarTheme(
         data: NavigationBarThemeData(
           labelTextStyle: WidgetStateProperty.all(
@@ -47,8 +48,8 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
         ),
         child: NavigationBar(
           height: 70, // Slightly smaller height for 6 items
-          selectedIndex: _selectedIndex,
-          onDestinationSelected: (index) => setState(() => _selectedIndex = index),
+          selectedIndex: selectedIndex,
+          onDestinationSelected: (index) => ref.read(adminTabIndexProvider.notifier).state = index,
           backgroundColor: Colors.black,
           indicatorColor: primaryOrange,
           destinations: const [

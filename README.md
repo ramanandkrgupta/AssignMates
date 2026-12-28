@@ -17,6 +17,7 @@ One Flutter app serves three roles: **student**, **writer** and **admin**. The a
 | [docs/matching.md](docs/matching.md) | How an order is offered to writers, the score, the learning model |
 | [docs/onboarding.md](docs/onboarding.md) | Sign-up, writer applications and verification, the college list |
 | [docs/privacy-and-chat.md](docs/privacy-and-chat.md) | Who can see what, the order chat, handwriting review, special situations |
+| [docs/release.md](docs/release.md) | Testing on a phone, building the APK, releasing |
 | [docs/app-review.md](docs/app-review.md) | Known bugs and UI problems, in priority order |
 | [docs/automation-plan.md](docs/automation-plan.md) | The plan for moving from WhatsApp operations to an automated system |
 | [AGENTS.md](AGENTS.md) | Rules for AI coding assistants (and a quick start for new developers) |
@@ -80,33 +81,4 @@ State measured in December 2026: `flutter analyze` reports 92 issues (2 errors, 
 
 ## Release
 
-When a release changes writer matching, chat, writer profiles or database rules, release in this order:
-
-1. **Notification service.** It creates `writer_profiles` when it starts.
-2. **Firestore rules.** First save a copy of the current rules from the Firebase console. The new chat does not work without them. Students and admins on the old app can carry on; writers on the old app cannot use Start Work, which is no longer needed.
-3. **The app.** Install it as an admin first and approve writer samples in the Writers tab. Until then students see none.
-
-4. **Once after this release:** Writers > Colleges > menu > *Add colleges from existing users*.
-
-Writer applications read a device ID through native code, so this release needs a full Play Store build, not a Shorebird patch. In Play Console, update **Data safety**: device ID, name, phone number, photos and payment details (UPI ID) are collected.
-
-Try everything on a test Firebase project before the live one.
-
-```bash
-npx firebase-tools@14 deploy --only firestore:rules --project YOUR_PROJECT_ID
-```
-
-
-A full Play Store release. Increase `version` in `pubspec.yaml` first:
-
-```bash
-shorebird release android --flutter-version=3.35.6
-```
-
-A small Dart-only change to a version that is already released (replace the version number):
-
-```bash
-shorebird patch --platforms=android --release-version=1.0.0+4
-```
-
-The Gradle file in this repo signs release builds with the debug key, which the Play Store does not accept. The real signing setup is not in the repo and still needs documenting.
+Follow [docs/release.md](docs/release.md): test project, signing key, APK and Play Store builds, and the order to go live.
